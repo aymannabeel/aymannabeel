@@ -1,0 +1,1450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#12161d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Factory Forge</title>
+<style>
+/* ── Factory Forge — mobile-first UI ─────────────────────── */
+
+:root {
+  --bg:        #0e1218;
+  --panel:     #171d27;
+  --panel-2:   #1f2733;
+  --line:      #2c3646;
+  --text:      #e8edf5;
+  --dim:       #8b98ab;
+  --gold:      #ffc861;
+  --gold-dk:   #b8802a;
+  --green:     #52d98a;
+  --red:       #ff6b6b;
+  --safe-t:    env(safe-area-inset-top, 0px);
+  --safe-b:    env(safe-area-inset-bottom, 0px);
+}
+
+* { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+
+html, body {
+  height:100%;
+  overflow:hidden;
+  background:var(--bg);
+  color:var(--text);
+  font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  user-select:none;
+  -webkit-user-select:none;
+  touch-action:none;
+  overscroll-behavior:none;
+}
+
+#view { position:fixed; inset:0; display:block; touch-action:none; }
+
+/* ── Top HUD ─────────────────────────────────────────────── */
+#hud {
+  position:fixed;
+  top:calc(var(--safe-t) + 8px);
+  left:8px; right:8px;
+  display:flex; align-items:stretch; gap:8px;
+  z-index:10;
+  pointer-events:none;
+}
+
+.stat {
+  flex:1 1 0;
+  min-width:0;
+  background:rgba(23,29,39,.92);
+  border:1px solid var(--line);
+  border-radius:14px;
+  padding:7px 11px;
+  backdrop-filter:blur(8px);
+  -webkit-backdrop-filter:blur(8px);
+}
+.stat .label { display:block; font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
+.stat .value { display:block; font-size:19px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.15; }
+#stat-money .value { color:var(--gold); }
+#stat-money.bump .value { animation:bump .35s ease; }
+@keyframes bump { 0%{transform:scale(1)} 35%{transform:scale(1.22)} 100%{transform:scale(1)} }
+
+.sell {
+  pointer-events:auto;
+  flex:0 0 auto;
+  min-width:104px;
+  border:none;
+  border-radius:14px;
+  padding:6px 14px;
+  font-family:inherit;
+  color:#20180a;
+  background:linear-gradient(180deg,#ffd47e,#f0a52e);
+  box-shadow:0 3px 0 var(--gold-dk), 0 6px 16px rgba(0,0,0,.4);
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  transition:transform .06s, filter .15s;
+}
+.sell:active { transform:translateY(3px); box-shadow:0 0 0 var(--gold-dk); }
+.sell:disabled { filter:grayscale(.85) brightness(.6); box-shadow:0 3px 0 #333; }
+.sell-title { font-size:15px; font-weight:800; letter-spacing:.06em; }
+.sell-sub { font-size:12px; font-weight:700; opacity:.75; font-variant-numeric:tabular-nums; }
+
+/* ── Objective ───────────────────────────────────────────── */
+#objective {
+  position:fixed;
+  top:calc(var(--safe-t) + 62px);
+  left:50%; transform:translateX(-50%);
+  z-index:9;
+  display:flex; align-items:center; gap:9px;
+  max-width:calc(100% - 24px);
+  padding:8px 15px 8px 9px;
+  border-radius:999px;
+  background:rgba(23,29,39,.94);
+  border:1px solid var(--line);
+  box-shadow:0 6px 20px rgba(0,0,0,.45);
+  font-size:13.5px;
+  transition:opacity .3s, transform .3s;
+}
+#objective.hidden { opacity:0; pointer-events:none; transform:translateX(-50%) translateY(-8px); }
+.obj-step {
+  flex:0 0 auto;
+  background:var(--gold); color:#241a06;
+  font-size:11px; font-weight:800;
+  padding:3px 8px; border-radius:999px;
+}
+.obj-text { color:#dbe3ef; }
+.obj-text b { color:var(--gold); }
+
+/* ── Side buttons ────────────────────────────────────────── */
+#side {
+  position:fixed;
+  right:10px;
+  bottom:calc(var(--safe-b) + 108px);
+  z-index:10;
+  display:flex; flex-direction:column; gap:10px;
+}
+.round {
+  width:46px; height:46px;
+  border-radius:50%;
+  border:1px solid var(--line);
+  background:rgba(23,29,39,.94);
+  color:var(--text);
+  display:grid; place-items:center;
+  box-shadow:0 4px 14px rgba(0,0,0,.45);
+  transition:transform .08s, background .15s;
+}
+.round:active { transform:scale(.9); }
+.round svg { width:23px; height:23px; fill:currentColor; }
+.round.off { color:#5a6474; }
+#btn-rotate.spin svg { animation:spin .3s ease; }
+@keyframes spin { from{transform:rotate(0)} to{transform:rotate(90deg)} }
+
+/* ── Build bar ───────────────────────────────────────────── */
+#buildbar {
+  position:fixed;
+  left:0; right:0;
+  bottom:0;
+  z-index:10;
+  display:flex; gap:6px;
+  padding:8px 8px calc(var(--safe-b) + 8px);
+  background:linear-gradient(180deg, rgba(14,18,24,0) 0%, rgba(14,18,24,.92) 32%);
+}
+.tool {
+  flex:1 1 0;
+  min-width:0;
+  border:1px solid var(--line);
+  border-radius:14px;
+  background:var(--panel);
+  color:var(--text);
+  font-family:inherit;
+  padding:8px 2px 6px;
+  display:flex; flex-direction:column; align-items:center; gap:1px;
+  transition:transform .08s, background .15s, border-color .15s;
+}
+.tool:active { transform:scale(.94); }
+.tool .ico { font-size:21px; line-height:1.1; }
+.tool .nm  { font-size:11.5px; font-weight:600; }
+.tool .pr  { font-size:10.5px; color:var(--dim); font-variant-numeric:tabular-nums; }
+.tool.selected {
+  background:var(--panel-2);
+  border-color:var(--gold);
+  box-shadow:0 0 0 1px var(--gold) inset, 0 0 18px rgba(255,200,97,.16);
+}
+.tool.broke .pr { color:var(--red); }
+.tool.broke .ico { opacity:.45; }
+
+/* ── Toast ───────────────────────────────────────────────── */
+#toast {
+  position:fixed;
+  left:50%;
+  bottom:calc(var(--safe-b) + 112px);
+  transform:translate(-50%, 12px);
+  z-index:11;
+  padding:9px 16px;
+  border-radius:999px;
+  background:rgba(10,13,18,.94);
+  border:1px solid var(--line);
+  font-size:13px; font-weight:600;
+  opacity:0; pointer-events:none;
+  transition:opacity .2s, transform .2s;
+  white-space:nowrap;
+  max-width:calc(100vw - 32px);
+  overflow:hidden; text-overflow:ellipsis;
+}
+#toast.show { opacity:1; transform:translate(-50%, 0); }
+#toast.bad { border-color:#5c2b2b; color:#ffb4b4; }
+#toast.good { border-color:#2b5c3d; color:#b6f2cd; }
+
+/* ── Menu sheet ──────────────────────────────────────────── */
+#sheet {
+  position:fixed; inset:0; z-index:20;
+  background:rgba(6,9,13,.72);
+  backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
+  display:grid; place-items:center;
+  padding:18px;
+  transition:opacity .2s;
+}
+#sheet.hidden { opacity:0; pointer-events:none; }
+.sheet-card {
+  width:100%; max-width:420px;
+  max-height:88vh; overflow-y:auto;
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:20px;
+  padding:20px;
+}
+.sheet-card h2 { font-size:21px; margin-bottom:10px; color:var(--gold); }
+.how { font-size:14px; line-height:1.55; color:#cdd6e3; margin-bottom:12px; }
+.tips { list-style:none; font-size:13px; line-height:1.75; color:var(--dim); margin-bottom:16px; }
+.tips li::before { content:"›"; color:var(--gold); margin-right:8px; font-weight:800; }
+.tips b { color:#dbe3ef; }
+.sheet-stats { display:flex; gap:8px; margin-bottom:16px; }
+.sheet-stats div {
+  flex:1; text-align:center;
+  background:var(--panel-2); border-radius:12px; padding:9px 4px;
+}
+.sheet-stats span { display:block; font-size:19px; font-weight:700; color:var(--gold); font-variant-numeric:tabular-nums; }
+.sheet-stats small { font-size:10px; color:var(--dim); text-transform:uppercase; letter-spacing:.05em; }
+.wide {
+  width:100%; border:none; border-radius:13px;
+  padding:13px; font-family:inherit; font-size:15px; font-weight:700;
+  margin-top:8px;
+}
+.wide:active { transform:scale(.98); }
+.primary { background:linear-gradient(180deg,#ffd47e,#f0a52e); color:#20180a; }
+.danger  { background:transparent; border:1px solid #5c2b2b; color:#ff8f8f; }
+
+@media (min-height:760px) {
+  .tool .ico { font-size:24px; }
+  .tool { padding:10px 2px 8px; }
+}
+</style>
+</head>
+<body>
+
+<canvas id="view"></canvas>
+
+<!-- ── Top HUD ───────────────────────────────────────────── -->
+<header id="hud">
+  <div class="stat" id="stat-money">
+    <span class="label">Money</span>
+    <span class="value" id="money">$0</span>
+  </div>
+  <div class="stat" id="stat-ore">
+    <span class="label">Stored ore</span>
+    <span class="value" id="stored">0</span>
+  </div>
+  <button id="sell" class="sell" disabled>
+    <span class="sell-title">SELL</span>
+    <span class="sell-sub" id="sell-value">$0</span>
+  </button>
+</header>
+
+<!-- ── Objective banner ──────────────────────────────────── -->
+<div id="objective" class="hidden">
+  <span class="obj-step" id="obj-step">1/4</span>
+  <span class="obj-text" id="obj-text"></span>
+</div>
+
+<!-- ── Floating side controls ────────────────────────────── -->
+<div id="side">
+  <button id="btn-rotate" class="round" title="Rotate">
+    <svg viewBox="0 0 24 24"><path d="M12 5V2L8 6l4 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>
+  </button>
+  <button id="btn-sound" class="round" title="Sound">
+    <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 5V4L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
+  </button>
+  <button id="btn-menu" class="round" title="Menu">
+    <svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
+  </button>
+</div>
+
+<!-- ── Build bar ─────────────────────────────────────────── -->
+<nav id="buildbar">
+  <button class="tool selected" data-tool="hand">
+    <span class="ico">✋</span><span class="nm">Move</span><span class="pr">pan</span>
+  </button>
+  <button class="tool" data-tool="miner">
+    <span class="ico">⛏️</span><span class="nm">Miner</span><span class="pr" data-cost="miner"></span>
+  </button>
+  <button class="tool" data-tool="belt">
+    <span class="ico">➡️</span><span class="nm">Belt</span><span class="pr" data-cost="belt"></span>
+  </button>
+  <button class="tool" data-tool="box">
+    <span class="ico">📦</span><span class="nm">Box</span><span class="pr" data-cost="box"></span>
+  </button>
+  <button class="tool" data-tool="erase">
+    <span class="ico">🗑️</span><span class="nm">Remove</span><span class="pr">+50%</span>
+  </button>
+</nav>
+
+<!-- ── Toast ─────────────────────────────────────────────── -->
+<div id="toast"></div>
+
+<!-- ── Menu sheet ────────────────────────────────────────── -->
+<div id="sheet" class="hidden">
+  <div class="sheet-card">
+    <h2>Factory Forge</h2>
+    <p class="how">
+      <b>Mine → move → store → sell → expand.</b><br>
+      Place a <b>Miner</b> on an orange ore patch, run a <b>Belt</b> line from it
+      into a <b>Box</b>, then hit <b>SELL</b> and buy more machines.
+    </p>
+    <ul class="tips">
+      <li><b>Drag</b> with a tool to lay a belt line.</li>
+      <li><b>Two fingers</b> pan and pinch-zoom at any time.</li>
+      <li>The <b>↻</b> button rotates what you place next.</li>
+      <li>The 🗑️ tool refunds 50% of a machine.</li>
+    </ul>
+    <div class="sheet-stats">
+      <div><span id="s-built">0</span><small>machines</small></div>
+      <div><span id="s-sold">0</span><small>ore sold</small></div>
+      <div><span id="s-rate">0</span><small>ore / min</small></div>
+    </div>
+    <button id="btn-close" class="wide primary">Back to factory</button>
+    <button id="btn-reset" class="wide danger">Demolish everything</button>
+  </div>
+</div>
+
+<script>
+/* ── js/core.js ── */
+/* ──────────────────────────────────────────────────────────
+   Factory Forge — core simulation
+   Phase 1: one resource, one miner, belts, storage, money.
+   ────────────────────────────────────────────────────────── */
+
+const MAP_W = 64;
+const MAP_H = 64;
+
+/* East, South, West, North — index is the `dir` stored on a building. */
+const DIRS = [
+  { x:  1, y:  0 },
+  { x:  0, y:  1 },
+  { x: -1, y:  0 },
+  { x:  0, y: -1 },
+];
+
+const BELT_SPEED   = 1.7;   // tiles per second
+const ITEM_GAP     = 0.30;  // minimum spacing between items on a belt
+const MINE_TIME    = 1.1;   // seconds per ore
+const MINER_BUFFER = 3;     // ore a miner holds before it stalls
+const BOX_CAP      = 400;   // ore per storage box
+const ORE_PRICE    = 6;
+
+const TYPES = {
+  miner: { name: 'Miner',   cost: 60, ore: true,  rot: true  },
+  belt:  { name: 'Belt',    cost:  3, ore: false, rot: true  },
+  box:   { name: 'Box',     cost: 30, ore: false, rot: false },
+};
+
+/* ── deterministic value noise ─────────────────────────────── */
+function hash2(x, y, seed) {
+  let h = (x * 374761393 + y * 668265263 + seed * 1013904223) | 0;
+  h = (h ^ (h >>> 13)) * 1274126177;
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+/* ── World ─────────────────────────────────────────────────── */
+const World = {
+  ore:       new Uint8Array(MAP_W * MAP_H),   // 0 = barren, 1..3 = ore richness
+  grid:      new Array(MAP_W * MAP_H).fill(null),
+  buildings: [],
+  money:     120,
+  sold:      0,
+  mined:     0,
+  minedAt:   0,       // running rate sample
+  rate:      0,       // ore per minute, smoothed
+  tick:      0,
+  seed:      1337,
+  start:     { x: 32, y: 32 },
+};
+
+const idx      = (x, y) => y * MAP_W + x;
+const inBounds = (x, y) => x >= 0 && y >= 0 && x < MAP_W && y < MAP_H;
+const oreAt    = (x, y) => (inBounds(x, y) ? World.ore[idx(x, y)] : 0);
+const at       = (x, y) => (inBounds(x, y) ? World.grid[idx(x, y)] : null);
+
+/* Scatter a handful of blobby ore patches across the map. */
+function generateOre(seed) {
+  World.ore.fill(0);
+  const patches = [];
+  const count = 16;
+
+  for (let i = 0; i < count; i++) {
+    // Ring the patches around the map centre so the start is never barren.
+    const ang  = hash2(i, 7, seed) * Math.PI * 2;
+    const dist = 5 + hash2(i, 11, seed) * 24;
+    const cx   = Math.round(MAP_W / 2 + Math.cos(ang) * dist);
+    const cy   = Math.round(MAP_H / 2 + Math.sin(ang) * dist);
+    const r    = 2.4 + hash2(i, 23, seed) * 3.2;
+    patches.push({ cx, cy, r });
+
+    for (let y = Math.floor(cy - r - 2); y <= cy + r + 2; y++) {
+      for (let x = Math.floor(cx - r - 2); x <= cx + r + 2; x++) {
+        if (!inBounds(x, y)) continue;
+        const d     = Math.hypot(x - cx, y - cy);
+        const wobble = (hash2(x, y, seed + i) - 0.5) * 1.9;
+        if (d + wobble > r) continue;
+        const rich = d < r * 0.45 ? 3 : d < r * 0.78 ? 2 : 1;
+        World.ore[idx(x, y)] = Math.max(World.ore[idx(x, y)], rich);
+      }
+    }
+  }
+
+  // Start the camera on the patch nearest the middle.
+  let best = patches[0], bestD = Infinity;
+  for (const p of patches) {
+    const d = Math.hypot(p.cx - MAP_W / 2, p.cy - MAP_H / 2);
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  World.start = { x: best.cx, y: best.cy };
+}
+
+/* ── Building lifecycle ────────────────────────────────────── */
+function makeBuilding(type, x, y, dir) {
+  const b = { type, x, y, dir: dir | 0 };
+  if (type === 'belt')  b.items  = [];   // [{ pos, moved }] front-of-belt first
+  if (type === 'miner') { b.buffer = 0; b.timer = 0; b.stalled = false; }
+  if (type === 'box')   b.count  = 0;
+  return b;
+}
+
+function canPlace(type, x, y) {
+  if (!inBounds(x, y)) return 'Outside the map';
+  if (TYPES[type].ore && !oreAt(x, y)) return 'Miners only work on ore';
+  const there = at(x, y);
+  if (there && !(there.type === 'belt' && type === 'belt')) return 'Something is already here';
+  if (World.money < TYPES[type].cost) return `Need $${TYPES[type].cost}`;
+  return null;
+}
+
+/* Returns the placed building, or null if nothing changed. */
+function place(type, x, y, dir) {
+  const there = at(x, y);
+
+  // Re-laying a belt over a belt just re-aims it (and is free).
+  if (there && there.type === 'belt' && type === 'belt') {
+    if (there.dir === dir) return null;
+    there.dir = dir;
+    return there;
+  }
+
+  if (canPlace(type, x, y)) return null;
+
+  const b = makeBuilding(type, x, y, dir);
+  World.grid[idx(x, y)] = b;
+  World.buildings.push(b);
+  World.money -= TYPES[type].cost;
+  return b;
+}
+
+/* Refund half the cost; stored ore in a box is sold at full price. */
+function demolish(x, y) {
+  const b = at(x, y);
+  if (!b) return null;
+
+  World.grid[idx(x, y)] = null;
+  World.buildings.splice(World.buildings.indexOf(b), 1);
+
+  let refund = Math.floor(TYPES[b.type].cost / 2);
+  if (b.type === 'box' && b.count) {
+    refund += b.count * ORE_PRICE;
+    World.sold += b.count;
+  }
+  World.money += refund;
+  return { building: b, refund };
+}
+
+/* ── Item transfer helpers ─────────────────────────────────── */
+
+/* A belt has room at its tail if its last item has cleared the gap. */
+function beltHasRoom(belt) {
+  if (!belt.items.length) return true;
+  return belt.items[belt.items.length - 1].pos >= ITEM_GAP;
+}
+
+/* Push one ore into whatever sits at (x, y). True if it was accepted. */
+function pushInto(x, y, fromDir) {
+  const t = at(x, y);
+  if (!t) return false;
+
+  if (t.type === 'belt') {
+    // Belts refuse items shoved in against their own direction.
+    if ((t.dir + 2) % 4 === fromDir) return false;
+    if (!beltHasRoom(t)) return false;
+    t.items.push({ pos: 0, moved: World.tick });
+    return true;
+  }
+
+  if (t.type === 'box') {
+    if (t.count >= BOX_CAP) return false;
+    t.count++;
+    return true;
+  }
+
+  return false;
+}
+
+/* ── Simulation step ───────────────────────────────────────── */
+function update(dt) {
+  World.tick++;
+  const step = BELT_SPEED * dt;
+
+  for (const b of World.buildings) {
+    if (b.type === 'belt') updateBelt(b, step);
+    else if (b.type === 'miner') updateMiner(b, dt);
+  }
+
+  // Smooth the throughput readout (ore/min) over ~4 seconds.
+  World.minedAt += dt;
+  if (World.minedAt >= 1) {
+    const perMin = (World.mined / World.minedAt) * 60;
+    World.rate = World.rate * 0.75 + perMin * 0.25;
+    World.mined = 0;
+    World.minedAt = 0;
+  }
+}
+
+function updateBelt(belt, step) {
+  const items = belt.items;
+
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (it.moved === World.tick) continue;          // just handed over this frame
+    // The lead item may reach the end of the tile; the rest queue behind it.
+    const limit = i === 0 ? 1 : items[i - 1].pos - ITEM_GAP;
+    it.pos = Math.min(it.pos + step, limit);
+    if (it.pos < 0) it.pos = 0;
+  }
+
+  // Hand the lead item to the next building.
+  const lead = items[0];
+  if (!lead || lead.pos < 1) return;
+
+  const d = DIRS[belt.dir];
+  // pushInto() stamps the receiving item with the current tick, so it will not
+  // advance a second time this frame no matter what order the belts update in.
+  if (pushInto(belt.x + d.x, belt.y + d.y, belt.dir)) items.shift();
+}
+
+function updateMiner(miner, dt) {
+  miner.timer += dt;
+  if (miner.timer >= MINE_TIME && miner.buffer < MINER_BUFFER) {
+    miner.timer = 0;
+    miner.buffer++;
+  }
+  if (miner.timer > MINE_TIME) miner.timer = MINE_TIME;   // hold at "ready"
+
+  miner.stalled = false;
+  if (miner.buffer > 0) {
+    const d = DIRS[miner.dir];
+    if (pushInto(miner.x + d.x, miner.y + d.y, miner.dir)) {
+      miner.buffer--;
+      World.mined++;
+    } else if (miner.buffer >= MINER_BUFFER) {
+      miner.stalled = true;
+    }
+  }
+}
+
+/* ── Money ─────────────────────────────────────────────────── */
+function storedOre() {
+  let n = 0;
+  for (const b of World.buildings) if (b.type === 'box') n += b.count;
+  return n;
+}
+
+function sellAll() {
+  const n = storedOre();
+  if (!n) return 0;
+  for (const b of World.buildings) if (b.type === 'box') b.count = 0;
+  const earned = n * ORE_PRICE;
+  World.money += earned;
+  World.sold  += n;
+  return earned;
+}
+
+function countMachines() {
+  let n = 0;
+  for (const b of World.buildings) if (b.type !== 'belt') n++;
+  return n;
+}
+
+/* ── Save / load ───────────────────────────────────────────── */
+const SAVE_KEY = 'factory-forge-v1';
+const SAVE_CODE = { miner: 'm', belt: 'c', box: 'x' };
+const SAVE_TYPE = { m: 'miner', c: 'belt', x: 'box' };
+
+function saveGame() {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      seed:  World.seed,
+      money: World.money,
+      sold:  World.sold,
+      b: World.buildings.map(b => [
+        SAVE_CODE[b.type], b.x, b.y, b.dir, b.type === 'box' ? b.count : 0,
+      ]),
+    }));
+  } catch (e) { /* private mode / quota — not worth interrupting play */ }
+}
+
+function loadGame() {
+  let data;
+  try { data = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { data = null; }
+  if (!data || !Array.isArray(data.b)) return false;
+
+  World.seed = data.seed || 1337;
+  generateOre(World.seed);
+  World.grid.fill(null);
+  World.buildings.length = 0;
+  World.money = data.money ?? 120;
+  World.sold  = data.sold ?? 0;
+
+  for (const [t, x, y, dir, count] of data.b) {
+    const type = SAVE_TYPE[t];
+    if (!type || !inBounds(x, y) || at(x, y)) continue;
+    const bld = makeBuilding(type, x, y, dir);
+    if (type === 'box') bld.count = Math.min(count | 0, BOX_CAP);
+    World.grid[idx(x, y)] = bld;
+    World.buildings.push(bld);
+  }
+  return true;
+}
+
+function newGame(seed) {
+  World.seed = seed ?? ((Math.random() * 1e9) | 0);
+  generateOre(World.seed);
+  World.grid.fill(null);
+  World.buildings.length = 0;
+  World.money = 120;
+  World.sold  = 0;
+  World.mined = 0;
+  World.rate  = 0;
+}
+</script>
+<script>
+/* ── js/render.js ── */
+/* ──────────────────────────────────────────────────────────
+   Factory Forge — canvas renderer
+   ────────────────────────────────────────────────────────── */
+
+const TILE = 48;                       // world units per tile (== px at zoom 1)
+
+const Cam = { x: 0, y: 0, zoom: 1, minZoom: 0.45, maxZoom: 2.4 };
+
+const canvas = document.getElementById('view');
+const ctx    = canvas.getContext('2d');
+let   VW = 0, VH = 0;                  // css pixel size of the viewport
+
+const COL = {
+  ground:   '#1b222c',
+  groundAlt:'#1e2632',
+  grid:     'rgba(255,255,255,.035)',
+  ore1:     '#3d2c1e',
+  ore2:     '#573920',
+  ore3:     '#714825',
+  oreDot:   '#c17e40',
+  steel:    '#3c4757',
+  steelHi:  '#55637a',
+  steelLo:  '#28303c',
+  belt:     '#2e3744',
+  beltEdge: '#454f60',
+  chev:     '#606d80',
+  ore:      '#c07a42',
+  oreHi:    '#e8a86a',
+  gold:     '#ffc861',
+  bad:      '#ff6b6b',
+  good:     '#52d98a',
+};
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+  VW = window.innerWidth;
+  VH = window.innerHeight;
+  canvas.width  = Math.round(VW * dpr);
+  canvas.height = Math.round(VH * dpr);
+  canvas.style.width  = VW + 'px';
+  canvas.style.height = VH + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+/* ── coordinate helpers ────────────────────────────────────── */
+const worldToScreenX = wx => (wx - Cam.x) * Cam.zoom + VW / 2;
+const worldToScreenY = wy => (wy - Cam.y) * Cam.zoom + VH / 2;
+const screenToWorldX = sx => (sx - VW / 2) / Cam.zoom + Cam.x;
+const screenToWorldY = sy => (sy - VH / 2) / Cam.zoom + Cam.y;
+
+function screenToTile(sx, sy) {
+  return {
+    x: Math.floor(screenToWorldX(sx) / TILE),
+    y: Math.floor(screenToWorldY(sy) / TILE),
+  };
+}
+
+function centerOn(tx, ty) {
+  Cam.x = (tx + 0.5) * TILE;
+  Cam.y = (ty + 0.5) * TILE;
+}
+
+function clampCamera() {
+  const pad = 6 * TILE;
+  Cam.x = Math.max(-pad, Math.min(MAP_W * TILE + pad, Cam.x));
+  Cam.y = Math.max(-pad, Math.min(MAP_H * TILE + pad, Cam.y));
+  Cam.zoom = Math.max(Cam.minZoom, Math.min(Cam.maxZoom, Cam.zoom));
+}
+
+/* ── main draw ─────────────────────────────────────────────── */
+function draw(now, ghost) {
+  const s = Cam.zoom * TILE;                       // tile size on screen
+
+  ctx.fillStyle = COL.ground;
+  ctx.fillRect(0, 0, VW, VH);
+
+  // Visible tile window (+1 ring so partially-visible tiles still draw).
+  const x0 = Math.max(0, Math.floor(screenToWorldX(0) / TILE) - 1);
+  const y0 = Math.max(0, Math.floor(screenToWorldY(0) / TILE) - 1);
+  const x1 = Math.min(MAP_W - 1, Math.floor(screenToWorldX(VW) / TILE) + 1);
+  const y1 = Math.min(MAP_H - 1, Math.floor(screenToWorldY(VH) / TILE) + 1);
+
+  drawGround(x0, y0, x1, y1, s);
+  if (s > 22) drawGrid(x0, y0, x1, y1, s);
+  drawBorder(s);
+
+  // Buildings, painted belts-first so machines sit on top of them.
+  for (const b of World.buildings) {
+    if (b.type !== 'belt') continue;
+    if (b.x < x0 - 1 || b.x > x1 + 1 || b.y < y0 - 1 || b.y > y1 + 1) continue;
+    drawBelt(b, s, now);
+  }
+  for (const b of World.buildings) {
+    if (b.type === 'belt') continue;
+    if (b.x < x0 - 1 || b.x > x1 + 1 || b.y < y0 - 1 || b.y > y1 + 1) continue;
+    if (b.type === 'miner') drawMiner(b, s, now);
+    else drawBox(b, s);
+  }
+  // Ore rides above every belt so it is never hidden by a neighbour.
+  for (const b of World.buildings) {
+    if (b.type !== 'belt' || !b.items.length) continue;
+    if (b.x < x0 - 1 || b.x > x1 + 1 || b.y < y0 - 1 || b.y > y1 + 1) continue;
+    drawBeltItems(b, s);
+  }
+
+  if (ghost) drawGhost(ghost, s, now);
+  drawPops(now);
+}
+
+function drawGround(x0, y0, x1, y1, s) {
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const px = worldToScreenX(x * TILE);
+      const py = worldToScreenY(y * TILE);
+      const o  = World.ore[idx(x, y)];
+
+      ctx.fillStyle = o === 3 ? COL.ore3 : o === 2 ? COL.ore2 : o === 1 ? COL.ore1
+                    : ((x + y) & 1) ? COL.groundAlt : COL.ground;
+      ctx.fillRect(px, py, s + 1, s + 1);
+
+      if (o && s > 16) {
+        // Speckle the ore so patches read as a texture, not a flat block.
+        ctx.fillStyle = COL.oreDot;
+        const dots = o + 1;
+        for (let i = 0; i < dots; i++) {
+          const hx = hash2(x * 4 + i, y * 4, 99);
+          const hy = hash2(x * 4, y * 4 + i, 77);
+          const r  = s * (0.035 + hash2(x + i, y, 13) * 0.035);
+          ctx.globalAlpha = 0.55;
+          ctx.beginPath();
+          ctx.arc(px + hx * s, py + hy * s, r, 0, 6.2832);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+    }
+  }
+}
+
+function drawGrid(x0, y0, x1, y1, s) {
+  ctx.strokeStyle = COL.grid;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = x0; x <= x1 + 1; x++) {
+    const px = Math.round(worldToScreenX(x * TILE)) + 0.5;
+    ctx.moveTo(px, worldToScreenY(y0 * TILE));
+    ctx.lineTo(px, worldToScreenY((y1 + 1) * TILE));
+  }
+  for (let y = y0; y <= y1 + 1; y++) {
+    const py = Math.round(worldToScreenY(y * TILE)) + 0.5;
+    ctx.moveTo(worldToScreenX(x0 * TILE), py);
+    ctx.lineTo(worldToScreenX((x1 + 1) * TILE), py);
+  }
+  ctx.stroke();
+}
+
+function drawBorder() {
+  ctx.strokeStyle = 'rgba(255,200,97,.22)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(
+    worldToScreenX(0), worldToScreenY(0),
+    MAP_W * TILE * Cam.zoom, MAP_H * TILE * Cam.zoom,
+  );
+}
+
+/* ── belts ─────────────────────────────────────────────────── */
+function drawBelt(b, s, now) {
+  const px = worldToScreenX(b.x * TILE);
+  const py = worldToScreenY(b.y * TILE);
+
+  ctx.fillStyle = COL.belt;
+  ctx.fillRect(px, py, s + 1, s + 1);
+
+  ctx.strokeStyle = COL.beltEdge;
+  ctx.lineWidth = Math.max(1, s * 0.045);
+  // Rails run along the sides of the travel direction.
+  const horiz = b.dir === 0 || b.dir === 2;
+  ctx.beginPath();
+  if (horiz) {
+    ctx.moveTo(px, py + s * 0.14);          ctx.lineTo(px + s, py + s * 0.14);
+    ctx.moveTo(px, py + s * 0.86);          ctx.lineTo(px + s, py + s * 0.86);
+  } else {
+    ctx.moveTo(px + s * 0.14, py);          ctx.lineTo(px + s * 0.14, py + s);
+    ctx.moveTo(px + s * 0.86, py);          ctx.lineTo(px + s * 0.86, py + s);
+  }
+  ctx.stroke();
+
+  if (s < 18) return;
+
+  // Scrolling chevrons show travel direction and speed.
+  const d = DIRS[b.dir];
+  const scroll = (now * BELT_SPEED * 0.001) % 1;
+  ctx.strokeStyle = COL.chev;
+  ctx.lineWidth = Math.max(1, s * 0.07);
+  ctx.lineCap = 'round';
+  for (let k = 0; k < 2; k++) {
+    const t = (scroll + k * 0.5) % 1;
+    const cx = px + s * 0.5 + d.x * (t - 0.5) * s;
+    const cy = py + s * 0.5 + d.y * (t - 0.5) * s;
+    const w  = s * 0.17;
+    ctx.globalAlpha = 0.35 + 0.35 * Math.sin(t * Math.PI);
+    ctx.beginPath();
+    if (horiz) {
+      ctx.moveTo(cx - d.x * w, cy - w);
+      ctx.lineTo(cx + d.x * w, cy);
+      ctx.lineTo(cx - d.x * w, cy + w);
+    } else {
+      ctx.moveTo(cx - w, cy - d.y * w);
+      ctx.lineTo(cx,     cy + d.y * w);
+      ctx.lineTo(cx + w, cy - d.y * w);
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.lineCap = 'butt';
+}
+
+function drawBeltItems(b, s) {
+  const d = DIRS[b.dir];
+  const r = s * 0.15;
+  for (const it of b.items) {
+    // pos 0..1 walks the item from the tile's entry edge to its exit edge.
+    const t  = it.pos;
+    const cx = worldToScreenX((b.x + 0.5 + d.x * (t - 0.5)) * TILE);
+    const cy = worldToScreenY((b.y + 0.5 + d.y * (t - 0.5)) * TILE);
+    drawOreChunk(cx, cy, r);
+  }
+}
+
+function drawOreChunk(cx, cy, r) {
+  ctx.fillStyle = COL.ore;
+  ctx.beginPath();
+  ctx.moveTo(cx - r, cy - r * 0.55);
+  ctx.lineTo(cx - r * 0.25, cy - r);
+  ctx.lineTo(cx + r,  cy - r * 0.35);
+  ctx.lineTo(cx + r * 0.6, cy + r);
+  ctx.lineTo(cx - r * 0.7, cy + r * 0.8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = COL.oreHi;
+  ctx.beginPath();
+  ctx.moveTo(cx - r * 0.55, cy - r * 0.35);
+  ctx.lineTo(cx - r * 0.1, cy - r * 0.7);
+  ctx.lineTo(cx + r * 0.15, cy - r * 0.15);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/* ── machines ──────────────────────────────────────────────── */
+function machineBody(px, py, s, hue) {
+  const p = s * 0.07;
+  ctx.fillStyle = COL.steelLo;
+  ctx.fillRect(px + p * 0.5, py + p * 0.5, s - p, s - p);
+  ctx.fillStyle = hue;
+  ctx.fillRect(px + p, py + p, s - p * 2.4, s - p * 2.4);
+  ctx.fillStyle = COL.steelHi;
+  ctx.fillRect(px + p, py + p, s - p * 2.4, s * 0.06);
+}
+
+function drawMiner(b, s, now) {
+  const px = worldToScreenX(b.x * TILE);
+  const py = worldToScreenY(b.y * TILE);
+  machineBody(px, py, s, COL.steel);
+
+  const cx = px + s / 2, cy = py + s / 2;
+
+  // Drill head: spins while producing, freezes red when output is blocked.
+  const spin = b.stalled ? 0 : now * 0.004;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(spin);
+  ctx.fillStyle = b.stalled ? '#7a4040' : '#8d6a3f';
+  for (let i = 0; i < 3; i++) {
+    ctx.rotate(2.094);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(s * 0.26, -s * 0.09);
+    ctx.lineTo(s * 0.26, s * 0.09);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  ctx.fillStyle = b.stalled ? COL.bad : COL.gold;
+  ctx.beginPath();
+  ctx.arc(cx, cy, s * 0.1, 0, 6.2832);
+  ctx.fill();
+
+  drawOutputNub(b, px, py, s);
+
+  // Buffer pips along the bottom edge.
+  if (s > 26) {
+    for (let i = 0; i < MINER_BUFFER; i++) {
+      ctx.fillStyle = i < b.buffer ? COL.ore : 'rgba(255,255,255,.12)';
+      ctx.fillRect(px + s * (0.22 + i * 0.2), py + s * 0.82, s * 0.13, s * 0.07);
+    }
+  }
+}
+
+function drawOutputNub(b, px, py, s) {
+  const d = DIRS[b.dir];
+  const w = s * 0.3, t = s * 0.13;
+  ctx.fillStyle = COL.gold;
+  ctx.globalAlpha = 0.85;
+  if (d.x) {
+    ctx.fillRect(d.x > 0 ? px + s - t : px, py + (s - w) / 2, t, w);
+  } else {
+    ctx.fillRect(px + (s - w) / 2, d.y > 0 ? py + s - t : py, w, t);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawBox(b, s) {
+  const px = worldToScreenX(b.x * TILE);
+  const py = worldToScreenY(b.y * TILE);
+  machineBody(px, py, s, '#4a3a28');
+
+  const p = s * 0.16;
+  const full = Math.min(1, b.count / BOX_CAP);
+
+  // Contents fill the crate from the bottom up.
+  ctx.fillStyle = '#2a2118';
+  ctx.fillRect(px + p, py + p, s - p * 2, s - p * 2);
+  if (full > 0) {
+    const h = (s - p * 2) * full;
+    ctx.fillStyle = COL.ore;
+    ctx.fillRect(px + p, py + s - p - h, s - p * 2, h);
+  }
+  ctx.strokeStyle = '#6b5535';
+  ctx.lineWidth = Math.max(1, s * 0.05);
+  ctx.strokeRect(px + p, py + p, s - p * 2, s - p * 2);
+
+  if (s > 26) {
+    ctx.fillStyle = b.count >= BOX_CAP ? COL.bad : '#fff';
+    ctx.font = `700 ${Math.round(s * 0.24)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(b.count), px + s / 2, py + s / 2);
+    ctx.textAlign = 'start';
+    ctx.textBaseline = 'alphabetic';
+  }
+}
+
+/* ── placement ghost ───────────────────────────────────────── */
+function drawGhost(g, s, now) {
+  const px = worldToScreenX(g.x * TILE);
+  const py = worldToScreenY(g.y * TILE);
+  const pulse = 0.5 + 0.22 * Math.sin(now * 0.006);
+
+  ctx.globalAlpha = pulse;
+  ctx.fillStyle   = g.ok ? 'rgba(82,217,138,.35)' : 'rgba(255,107,107,.32)';
+  ctx.fillRect(px, py, s, s);
+  ctx.strokeStyle = g.ok ? COL.good : COL.bad;
+  ctx.lineWidth = Math.max(2, s * 0.05);
+  ctx.strokeRect(px + 1, py + 1, s - 2, s - 2);
+  ctx.globalAlpha = 1;
+
+  if (g.tool === 'erase' || !g.ok) return;
+
+  // Arrow showing which way the placed machine will face.
+  if (TYPES[g.tool] && TYPES[g.tool].rot) {
+    const d = DIRS[g.dir];
+    const cx = px + s / 2, cy = py + s / 2, r = s * 0.3;
+    ctx.strokeStyle = '#fff';
+    ctx.globalAlpha = 0.8;
+    ctx.lineWidth = Math.max(2, s * 0.07);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - d.x * r, cy - d.y * r);
+    ctx.lineTo(cx + d.x * r, cy + d.y * r);
+    ctx.moveTo(cx + d.x * r, cy + d.y * r);
+    ctx.lineTo(cx + d.x * r * 0.35 - d.y * r * 0.4, cy + d.y * r * 0.35 + d.x * r * 0.4);
+    ctx.moveTo(cx + d.x * r, cy + d.y * r);
+    ctx.lineTo(cx + d.x * r * 0.35 + d.y * r * 0.4, cy + d.y * r * 0.35 - d.x * r * 0.4);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.lineCap = 'butt';
+  }
+}
+
+/* ── floating "+$" popups ──────────────────────────────────── */
+const pops = [];
+
+function addPop(text, tx, ty, color) {
+  pops.push({ text, x: (tx + 0.5) * TILE, y: (ty + 0.4) * TILE, born: performance.now(), color });
+}
+
+function drawPops(now) {
+  ctx.textAlign = 'center';
+  for (let i = pops.length - 1; i >= 0; i--) {
+    const p = pops[i];
+    const t = (now - p.born) / 1100;
+    if (t >= 1) { pops.splice(i, 1); continue; }
+    ctx.globalAlpha = 1 - t * t;
+    ctx.fillStyle = p.color || COL.gold;
+    ctx.font = `800 ${Math.round(15 * Math.max(0.8, Cam.zoom))}px system-ui, sans-serif`;
+    ctx.fillText(p.text, worldToScreenX(p.x), worldToScreenY(p.y) - t * 42);
+  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'start';
+}
+</script>
+<script>
+/* ── js/main.js ── */
+/* ──────────────────────────────────────────────────────────
+   Factory Forge — input, HUD and the game loop
+   ────────────────────────────────────────────────────────── */
+
+const UI = {
+  tool: 'hand',
+  dir: 0,
+  sound: true,
+  ghost: null,
+};
+
+const el = id => document.getElementById(id);
+const $money  = el('money');
+const $stored = el('stored');
+const $sellV  = el('sell-value');
+const $sell   = el('sell');
+const $toast  = el('toast');
+
+/* ── tiny WebAudio blips ───────────────────────────────────── */
+let actx = null;
+function beep(freq, dur = 0.07, type = 'square', gain = 0.05) {
+  if (!UI.sound) return;
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    const o = actx.createOscillator();
+    const g = actx.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(gain, actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur);
+    o.connect(g).connect(actx.destination);
+    o.start();
+    o.stop(actx.currentTime + dur);
+  } catch (e) { /* audio is a nicety, never a blocker */ }
+}
+const buzz = ms => { if (navigator.vibrate) try { navigator.vibrate(ms); } catch (e) {} };
+
+/* ── toast ─────────────────────────────────────────────────── */
+let toastTimer = 0;
+function toast(msg, kind = '') {
+  $toast.textContent = msg;
+  $toast.className = 'show ' + kind;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $toast.className = ''; }, 1600);
+}
+
+/* ── objectives (a 4-beat tutorial, then it gets out of the way) ── */
+const OBJECTIVES = [
+  { text: 'Tap <b>Miner</b>, then tap an <b>orange ore</b> tile.',
+    done: () => World.buildings.some(b => b.type === 'miner') },
+  { text: 'Place a <b>Box</b> a few tiles away from the miner.',
+    done: () => World.buildings.some(b => b.type === 'box') },
+  { text: 'Drag <b>Belt</b> from the miner into the box.',
+    done: () => storedOre() > 0 },
+  { text: 'Tap <b>SELL</b> to turn ore into money.',
+    done: () => World.sold > 0 },
+];
+let objStep = 0;
+
+function updateObjective() {
+  const box = el('objective');
+  if (objStep >= OBJECTIVES.length) { box.classList.add('hidden'); return; }
+  while (objStep < OBJECTIVES.length && OBJECTIVES[objStep].done()) {
+    objStep++;
+    if (objStep < OBJECTIVES.length) beep(880, 0.09, 'sine', 0.06);
+  }
+  if (objStep >= OBJECTIVES.length) {
+    box.classList.add('hidden');
+    toast('Factory online — now scale it up!', 'good');
+    return;
+  }
+  box.classList.remove('hidden');
+  el('obj-step').textContent = `${objStep + 1}/${OBJECTIVES.length}`;
+  el('obj-text').innerHTML = OBJECTIVES[objStep].text;
+}
+
+/* ── HUD ───────────────────────────────────────────────────── */
+let lastMoney = -1;
+function updateHUD() {
+  const money = Math.floor(World.money);
+  if (money !== lastMoney) {
+    $money.textContent = '$' + money.toLocaleString();
+    if (lastMoney >= 0 && money > lastMoney) {
+      el('stat-money').classList.remove('bump');
+      void el('stat-money').offsetWidth;          // restart the animation
+      el('stat-money').classList.add('bump');
+    }
+    lastMoney = money;
+    // Grey out anything the player can no longer afford.
+    for (const btn of document.querySelectorAll('.tool')) {
+      const t = btn.dataset.tool;
+      if (!TYPES[t]) continue;
+      btn.classList.toggle('broke', money < TYPES[t].cost);
+    }
+  }
+
+  const ore = storedOre();
+  $stored.textContent = ore.toLocaleString();
+  $sellV.textContent = '$' + (ore * ORE_PRICE).toLocaleString();
+  $sell.disabled = ore === 0;
+}
+
+/* ── tool selection ────────────────────────────────────────── */
+function selectTool(tool) {
+  UI.tool = tool;
+  for (const btn of document.querySelectorAll('.tool')) {
+    btn.classList.toggle('selected', btn.dataset.tool === tool);
+  }
+  UI.ghost = null;
+  beep(520, 0.04, 'triangle', 0.04);
+}
+
+for (const btn of document.querySelectorAll('.tool')) {
+  btn.addEventListener('click', () => selectTool(btn.dataset.tool));
+}
+for (const span of document.querySelectorAll('[data-cost]')) {
+  span.textContent = '$' + TYPES[span.dataset.cost].cost;
+}
+
+el('btn-rotate').addEventListener('click', e => {
+  UI.dir = (UI.dir + 1) % 4;
+  e.currentTarget.classList.remove('spin');
+  void e.currentTarget.offsetWidth;
+  e.currentTarget.classList.add('spin');
+  beep(440, 0.04, 'triangle', 0.04);
+  toast(['Facing →', 'Facing ↓', 'Facing ←', 'Facing ↑'][UI.dir]);
+});
+
+el('btn-sound').addEventListener('click', e => {
+  UI.sound = !UI.sound;
+  e.currentTarget.classList.toggle('off', !UI.sound);
+  if (UI.sound) beep(660, 0.06);
+});
+
+el('btn-menu').addEventListener('click', () => {
+  el('s-built').textContent = countMachines();
+  el('s-sold').textContent  = World.sold.toLocaleString();
+  el('s-rate').textContent  = Math.round(World.rate);
+  el('sheet').classList.remove('hidden');
+});
+el('btn-close').addEventListener('click', () => el('sheet').classList.add('hidden'));
+el('btn-reset').addEventListener('click', () => {
+  if (!confirm('Demolish the whole factory and start a new map?')) return;
+  newGame();
+  objStep = 0;
+  centerOn(World.start.x, World.start.y);
+  Cam.zoom = 1;
+  el('sheet').classList.add('hidden');
+  saveGame();
+  toast('New map generated');
+});
+
+$sell.addEventListener('click', () => {
+  const earned = sellAll();
+  if (!earned) return;
+  beep(720, 0.09, 'sine', 0.07);
+  setTimeout(() => beep(960, 0.11, 'sine', 0.07), 70);
+  buzz(20);
+  addPop('+$' + earned, screenToWorldX(VW / 2) / TILE, screenToWorldY(VH * 0.32) / TILE);
+  toast(`Sold for $${earned.toLocaleString()}`, 'good');
+  saveGame();
+});
+
+/* ── build / erase actions ─────────────────────────────────── */
+function tryPlace(tool, x, y, dir, quiet) {
+  if (tool === 'erase') {
+    const r = demolish(x, y);
+    if (r) { beep(180, 0.06, 'sawtooth', 0.05); addPop('+$' + r.refund, x, y, '#9fe8bd'); }
+    return !!r;
+  }
+
+  const existing = at(x, y);
+  const why = existing && existing.type === 'belt' && tool === 'belt' ? null : canPlace(tool, x, y);
+  if (why) {
+    // "Can't afford it" is always worth saying, even mid-drag.
+    if (!quiet || why[0] === 'N') { toast(why, 'bad'); beep(150, 0.09, 'sawtooth', 0.05); }
+    return false;
+  }
+
+  const b = place(tool, x, y, dir);
+  if (!b) return false;
+  beep(tool === 'belt' ? 380 : 300, 0.05, 'square', 0.045);
+  buzz(8);
+  return true;
+}
+
+/* Bresenham-ish walk so a fast drag still leaves an unbroken belt line. */
+function tilesBetween(a, b) {
+  const out = [];
+  let x = a.x, y = a.y;
+  const dx = Math.abs(b.x - x), sx = x < b.x ? 1 : -1;
+  const dy = -Math.abs(b.y - y), sy = y < b.y ? 1 : -1;
+  let err = dx + dy;
+  for (let guard = 0; guard < 512; guard++) {
+    if (x === b.x && y === b.y) break;
+    const e2 = 2 * err;
+    // Step one axis at a time — diagonal jumps would break the belt chain.
+    if (e2 >= dy && x !== b.x) { err += dy; x += sx; }
+    else if (e2 <= dx && y !== b.y) { err += dx; y += sy; }
+    else break;
+    out.push({ x, y });
+  }
+  return out;
+}
+
+const dirBetween = (from, to) => {
+  if (to.x > from.x) return 0;
+  if (to.y > from.y) return 1;
+  if (to.x < from.x) return 2;
+  return 3;
+};
+
+/* ── pointer input ─────────────────────────────────────────── */
+const pointers = new Map();
+let drag = null;          // active build drag
+let pan  = null;          // active pan/pinch gesture
+
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (!actx) beep(0, 0.001);                  // unlock audio on first touch
+
+  if (pointers.size === 2) {
+    drag = null;                              // second finger cancels a build drag
+    startPan();
+    return;
+  }
+  if (pointers.size > 2) return;
+
+  if (UI.tool === 'hand') { startPan(); return; }
+
+  const t = screenToTile(e.clientX, e.clientY);
+  drag = { last: t, placed: 0, moved: false };
+  applyBuild(t, true);
+});
+
+canvas.addEventListener('pointermove', e => {
+  const p = pointers.get(e.pointerId);
+  if (!p) { hoverGhost(e.clientX, e.clientY); return; }
+  p.x = e.clientX; p.y = e.clientY;
+
+  if (pan) { movePan(); return; }
+  if (!drag) return;
+
+  const t = screenToTile(e.clientX, e.clientY);
+  if (t.x === drag.last.x && t.y === drag.last.y) return;
+  drag.moved = true;
+
+  for (const step of tilesBetween(drag.last, t)) {
+    if (UI.tool === 'belt') {
+      // Aim the tile we are leaving at the tile we are entering, then extend.
+      const d = dirBetween(drag.last, step);
+      UI.dir = d;
+      const prev = at(drag.last.x, drag.last.y);
+      if (prev) {
+        // Re-aim whatever we are leaving — including a miner, so dragging a
+        // belt out of one automatically points its output at the new line.
+        if (prev.type === 'belt' || prev.type === 'miner') prev.dir = d;
+      } else {
+        tryPlace('belt', drag.last.x, drag.last.y, d, true);
+      }
+      tryPlace('belt', step.x, step.y, d, true);
+    } else if (UI.tool === 'erase') {
+      tryPlace('erase', step.x, step.y, 0, true);
+    }
+    drag.last = step;
+  }
+  hoverGhost(e.clientX, e.clientY);
+});
+
+function endPointer(e) {
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pan = null;
+  if (pointers.size === 1 && UI.tool === 'hand') startPan();
+  if (pointers.size === 0) {
+    if (drag) saveGame();
+    drag = null;
+    UI.ghost = null;
+  }
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('pointerleave', e => { if (!pointers.has(e.pointerId)) UI.ghost = null; });
+
+function applyBuild(t, quiet) {
+  if (UI.tool === 'erase') { tryPlace('erase', t.x, t.y, 0, quiet); return; }
+  // Starting a belt drag on a machine anchors the line there instead of
+  // complaining — dragging out of a miner is the natural gesture.
+  if (UI.tool === 'belt') {
+    const ex = at(t.x, t.y);
+    if (ex && ex.type !== 'belt') return;
+  }
+  tryPlace(UI.tool, t.x, t.y, UI.dir, false);
+}
+
+function startPan() {
+  const pts = [...pointers.values()];
+  pan = {
+    camX: Cam.x, camY: Cam.y, zoom: Cam.zoom,
+    cx: avg(pts, 'x'), cy: avg(pts, 'y'),
+    dist: pts.length === 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0,
+    worldX: screenToWorldX(avg(pts, 'x')),
+    worldY: screenToWorldY(avg(pts, 'y')),
+  };
+}
+
+function movePan() {
+  const pts = [...pointers.values()];
+  if (!pts.length) return;
+  const cx = avg(pts, 'x'), cy = avg(pts, 'y');
+
+  if (pts.length === 2 && pan.dist > 0) {
+    const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    Cam.zoom = Math.max(Cam.minZoom, Math.min(Cam.maxZoom, pan.zoom * (d / pan.dist)));
+  }
+  // Keep the world point that was under the fingers pinned to the fingers.
+  Cam.x = pan.worldX - (cx - VW / 2) / Cam.zoom;
+  Cam.y = pan.worldY - (cy - VH / 2) / Cam.zoom;
+  clampCamera();
+}
+
+const avg = (arr, k) => arr.reduce((s, p) => s + p[k], 0) / arr.length;
+
+function hoverGhost(sx, sy) {
+  if (UI.tool === 'hand') { UI.ghost = null; return; }
+  const t = screenToTile(sx, sy);
+  const existing = at(t.x, t.y);
+  let ok;
+  if (UI.tool === 'erase') ok = !!existing;
+  else if (UI.tool === 'belt' && existing && existing.type === 'belt') ok = true;
+  else ok = !canPlace(UI.tool, t.x, t.y);
+  UI.ghost = { x: t.x, y: t.y, ok, tool: UI.tool, dir: UI.dir };
+}
+
+/* Desktop conveniences — harmless on phones. */
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const wx = screenToWorldX(e.clientX), wy = screenToWorldY(e.clientY);
+  Cam.zoom *= e.deltaY < 0 ? 1.12 : 1 / 1.12;
+  clampCamera();
+  Cam.x = wx - (e.clientX - VW / 2) / Cam.zoom;
+  Cam.y = wy - (e.clientY - VH / 2) / Cam.zoom;
+  clampCamera();
+}, { passive: false });
+
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (k === 'r') el('btn-rotate').click();
+  else if (k === '1') selectTool('hand');
+  else if (k === '2') selectTool('miner');
+  else if (k === '3') selectTool('belt');
+  else if (k === '4') selectTool('box');
+  else if (k === '5') selectTool('erase');
+  else if (k === ' ') { e.preventDefault(); $sell.click(); }
+});
+
+document.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 120));
+
+/* ── boot & loop ───────────────────────────────────────────── */
+resize();
+if (!loadGame()) {
+  newGame(1337);
+} else {
+  objStep = OBJECTIVES.length;                 // returning player: no tutorial
+}
+centerOn(World.start.x, World.start.y);
+if (World.buildings.length) {
+  // Returning player — frame whatever they built last.
+  let sx = 0, sy = 0;
+  for (const b of World.buildings) { sx += b.x; sy += b.y; }
+  centerOn(sx / World.buildings.length, sy / World.buildings.length);
+}
+
+let last = performance.now();
+let saveAcc = 0;
+
+function frame(now) {
+  // Clamp dt so a backgrounded tab does not teleport every item at once.
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+
+  update(dt);
+  draw(now, UI.ghost);
+  updateHUD();
+  updateObjective();
+
+  saveAcc += dt;
+  if (saveAcc > 10) { saveAcc = 0; saveGame(); }
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+window.addEventListener('pagehide', saveGame);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
+</script>
+</body>
+</html>
