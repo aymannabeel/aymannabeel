@@ -41,6 +41,31 @@ Keyboard (desktop): `1`–`5` pick tools, `R` rotates, `Space` sells.
 Miners stall (drill turns red) when their output is blocked, and belts visibly
 back up behind a full box — the bottleneck is always the thing that stopped moving.
 
+## Deploying
+
+The repo is a static site with `index.html` at the root — no build step, no
+dependencies, nothing to configure. Any static host serves it as-is.
+
+**Vercel (import the repo — recommended, redeploys on every push):**
+
+1. [vercel.com/new](https://vercel.com/new) → **Import** `aymannabeel/aymannabeel`
+2. Framework preset: **Other**. Leave build command and output directory empty.
+3. **Deploy**.
+
+`vercel.json` sets no-cache headers on the HTML, CSS and JS so a redeploy reaches
+players immediately instead of serving a stale factory.
+
+**Vercel (from a terminal on your own machine):**
+
+```sh
+git clone <this repo> && cd aymannabeel
+npx vercel --prod
+```
+
+**Anywhere else:** copy the repo to any static host, or just open
+`factory-forge.html` — it is the entire game inlined into one 50 KB file that
+runs from a phone, an email attachment or a USB stick.
+
 ## Files
 
 ```
