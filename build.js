@@ -7,7 +7,7 @@ const path = require('path');
 
 const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
 
-const SCRIPTS = ['js/core.js', 'js/render.js', 'js/main.js'];
+const SCRIPTS = ['js/data.js', 'js/core.js', 'js/render.js', 'js/ui.js', 'js/main.js'];
 
 let html = read('index.html');
 

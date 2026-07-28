@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#12161d">
+<meta name="theme-color" content="#070a10">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -18,88 +18,84 @@
 
 <!-- ── Top HUD ───────────────────────────────────────────── -->
 <header id="hud">
-  <div class="stat" id="stat-money">
-    <span class="label">Money</span>
-    <span class="value" id="money">$0</span>
+  <div class="hud-row">
+    <div class="lvl-badge">
+      <span class="lvl-word">LV</span>
+      <span class="lvl-num" id="level">1</span>
+    </div>
+    <div class="stat" id="stat-money">
+      <span class="label">Cash</span>
+      <span class="value" id="money">$0</span>
+    </div>
+    <div class="stat">
+      <span class="label">Storage <i id="rate">0/min</i></span>
+      <span class="value" id="stored">0</span>
+    </div>
+    <button id="sell" class="sell" disabled>
+      <span class="sell-title">SELL</span>
+      <span class="sell-sub" id="sell-value">$0</span>
+    </button>
   </div>
-  <div class="stat" id="stat-ore">
-    <span class="label">Stored ore</span>
-    <span class="value" id="stored">0</span>
+  <div class="xpbar">
+    <div class="xpfill" id="xpfill"></div>
+    <span class="xptext" id="xptext">0 / 0 XP</span>
   </div>
-  <button id="sell" class="sell" disabled>
-    <span class="sell-title">SELL</span>
-    <span class="sell-sub" id="sell-value">$0</span>
-  </button>
 </header>
 
-<!-- ── Objective banner ──────────────────────────────────── -->
+<!-- ── Objective ─────────────────────────────────────────── -->
 <div id="objective" class="hidden">
-  <span class="obj-step" id="obj-step">1/4</span>
+  <span class="obj-step" id="obj-step">1/5</span>
   <span class="obj-text" id="obj-text"></span>
 </div>
 
-<!-- ── Floating side controls ────────────────────────────── -->
+<!-- ── Level-up / unlock banner ──────────────────────────── -->
+<div id="banner" class="hidden">
+  <div class="banner-title" id="banner-title">LEVEL 2</div>
+  <div class="banner-sub" id="banner-sub"></div>
+</div>
+
+<!-- ── Side controls ─────────────────────────────────────── -->
 <div id="side">
+  <button id="btn-shop" class="round shop" title="Shop">
+    <span class="shop-ico">🛒</span>
+    <span class="badge" id="badge-shop"></span>
+  </button>
   <button id="btn-rotate" class="round" title="Rotate">
     <svg viewBox="0 0 24 24"><path d="M12 5V2L8 6l4 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>
   </button>
   <button id="btn-sound" class="round" title="Sound">
     <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 5V4L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
   </button>
-  <button id="btn-menu" class="round" title="Menu">
-    <svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
-  </button>
 </div>
 
-<!-- ── Build bar ─────────────────────────────────────────── -->
-<nav id="buildbar">
-  <button class="tool selected" data-tool="hand">
-    <span class="ico">✋</span><span class="nm">Move</span><span class="pr">pan</span>
-  </button>
-  <button class="tool" data-tool="miner">
-    <span class="ico">⛏️</span><span class="nm">Miner</span><span class="pr" data-cost="miner"></span>
-  </button>
-  <button class="tool" data-tool="belt">
-    <span class="ico">➡️</span><span class="nm">Belt</span><span class="pr" data-cost="belt"></span>
-  </button>
-  <button class="tool" data-tool="box">
-    <span class="ico">📦</span><span class="nm">Box</span><span class="pr" data-cost="box"></span>
-  </button>
-  <button class="tool" data-tool="erase">
-    <span class="ico">🗑️</span><span class="nm">Remove</span><span class="pr">+50%</span>
-  </button>
-</nav>
+<!-- ── Build bar (populated by ui.js) ────────────────────── -->
+<nav id="buildbar"></nav>
 
 <!-- ── Toast ─────────────────────────────────────────────── -->
 <div id="toast"></div>
 
-<!-- ── Menu sheet ────────────────────────────────────────── -->
+<!-- ── Shop sheet ────────────────────────────────────────── -->
 <div id="sheet" class="hidden">
   <div class="sheet-card">
-    <h2>Factory Forge</h2>
-    <p class="how">
-      <b>Mine → move → store → sell → expand.</b><br>
-      Place a <b>Miner</b> on an orange ore patch, run a <b>Belt</b> line from it
-      into a <b>Box</b>, then hit <b>SELL</b> and buy more machines.
-    </p>
-    <ul class="tips">
-      <li><b>Drag</b> with a tool to lay a belt line.</li>
-      <li><b>Two fingers</b> pan and pinch-zoom at any time.</li>
-      <li>The <b>↻</b> button rotates what you place next.</li>
-      <li>The 🗑️ tool refunds 50% of a machine.</li>
-    </ul>
-    <div class="sheet-stats">
-      <div><span id="s-built">0</span><small>machines</small></div>
-      <div><span id="s-sold">0</span><small>ore sold</small></div>
-      <div><span id="s-rate">0</span><small>ore / min</small></div>
+    <div class="sheet-head">
+      <h2>Shop</h2>
+      <button id="sheet-close" class="x">✕</button>
     </div>
-    <button id="btn-close" class="wide primary">Back to factory</button>
-    <button id="btn-reset" class="wide danger">Demolish everything</button>
+    <div class="tabs">
+      <button class="tab on" data-tab="machines">Machines</button>
+      <button class="tab" data-tab="upgrades">Upgrades</button>
+      <button class="tab" data-tab="zones">Zones</button>
+      <button class="tab" data-tab="prestige">Rebuild</button>
+    </div>
+    <div id="sheet-body"></div>
+    <button id="btn-reset" class="wide danger">Wipe save and start over</button>
   </div>
 </div>
 
+<script src="js/data.js"></script>
 <script src="js/core.js"></script>
 <script src="js/render.js"></script>
+<script src="js/ui.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>
