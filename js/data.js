@@ -1,101 +1,87 @@
 /* ──────────────────────────────────────────────────────────
    Factory Forge — content tables
-   Everything the player can unlock, build, upgrade or sell.
+   An idle tycoon: stations produce, workers carry, trucks pay.
    ────────────────────────────────────────────────────────── */
 
-/* Four materials, each richer than the last. A zone is gated behind the
-   previous one, so the map itself is the progression track. */
-/* `ground` paints the floor of a deposit, `rock` the boulders sitting on it,
-   `color`/`hi`/`line` draw the item once it is on a belt. */
-const BASES = [
-  { id: 'iron',     name: 'Iron',     zone: 'Iron Basin',
-    ground: '#b9c6d8', rock: '#7d90ab', color: '#8fa3bd', hi: '#dfe9f5', line: '#4d5f7a', v: 6   },
-  { id: 'copper',   name: 'Copper',   zone: 'Copper Ridge',
-    ground: '#f5b98d', rock: '#e07a3c', color: '#f0803a', hi: '#ffc79c', line: '#a34a17', v: 24  },
-  { id: 'gold',     name: 'Gold',     zone: 'Gold Flats',
-    ground: '#f7dd93', rock: '#e8b81f', color: '#f5c525', hi: '#ffeaa0', line: '#a37c0a', v: 95  },
-  { id: 'titanium', name: 'Titanium', zone: 'Titanium Rift',
-    ground: '#a7e6f2', rock: '#39bfd8', color: '#33c8e0', hi: '#b0f2fb', line: '#187e93', v: 420 },
+/* The production chain. Each station turns the previous product into the
+   next one, and every step is worth far more than the one before it. */
+const PRODUCTS = [
+  { id: 'ore',    name: 'Ore',    value: 8,   color: '#8fa3bd', hi: '#dfe9f5', line: '#4d5f7a' },
+  { id: 'ingot',  name: 'Ingot',  value: 38,  color: '#f0803a', hi: '#ffc79c', line: '#a34a17' },
+  { id: 'plate',  name: 'Plate',  value: 175, color: '#f5c525', hi: '#ffeaa0', line: '#a37c0a' },
+  { id: 'gadget', name: 'Gadget', value: 850, color: '#33c8e0', hi: '#b0f2fb', line: '#187e93' },
 ];
 
-/* Each stage is one machine deeper into the production line and worth
-   dramatically more, which is what makes long belt chains pay off. */
-const STAGES = [
-  { id: 'ore',   name: 'Ore',       mult: 1,  machine: 'miner'     },
-  { id: 'ingot', name: 'Ingot',     mult: 4,  machine: 'smelter'   },
-  { id: 'plate', name: 'Plate',     mult: 11, machine: 'press'     },
-  { id: 'comp',  name: 'Component', mult: 30, machine: 'assembler' },
+/* A station of type k makes PRODUCTS[k] and eats PRODUCTS[k-1]. */
+const STATIONS = [
+  { id: 'drill',     name: 'Drill',     icon: '⛏️', time: 2.4, upBase: 90,     skin: ['#a8bcd6', '#6d84a5', '#41536e'] },
+  { id: 'furnace',   name: 'Furnace',   icon: '🔥', time: 2.8, upBase: 700,    skin: ['#ffa268', '#ef6b3a', '#a83f1c'] },
+  { id: 'press',     name: 'Press',     icon: '🔨', time: 3.2, upBase: 18000,  skin: ['#b0a3f2', '#7f6ad8', '#54459b'] },
+  { id: 'assembler', name: 'Assembler', icon: '⚙️', time: 3.6, upBase: 420000, skin: ['#68e0b6', '#33b389', '#1f7a5c'] },
 ];
 
-/* An item is a single integer: base * 4 + stage. Cheap to store and to save. */
-const itemId    = (base, stage) => base * 4 + stage;
-const itemBase  = id => id >> 2;
-const itemStage = id => id & 3;
-const itemName  = id => `${BASES[itemBase(id)].name} ${STAGES[itemStage(id)].name}`;
-const itemValue = id => Math.round(BASES[itemBase(id)].v * STAGES[itemStage(id)].mult);
+/* ── Floor layout ──────────────────────────────────────────── */
+/* Measured in tiles. The whole floor is scaled to fit the phone screen, so
+   there is no camera to manage — everything is always visible. */
+const FLOOR_W = 8;
+const FLOOR_H = 13.2;
+const ST_SIZE = 2.2;
 
-/* ── Machines ──────────────────────────────────────────────── */
-const TYPES = {
-  miner:     { name: 'Miner',     cost: 65,      rot: true,  needsOre: true, time: 1.15, stageIn: -1, icon: '⛏️' },
-  belt:      { name: 'Belt',      cost: 5,       rot: true,  speed: 1.8,                              icon: '➡️' },
-  fastbelt:  { name: 'Fast Belt', cost: 70,      rot: true,  speed: 4.4,                              icon: '⚡' },
-  box:       { name: 'Box',       cost: 45,      rot: false, cap: 200,                                icon: '📦' },
-  smelter:   { name: 'Smelter',   cost: 450,     rot: true,  time: 2.0,      stageIn: 0,              icon: '🔥' },
-  press:     { name: 'Press',     cost: 6000,    rot: true,  time: 2.4,      stageIn: 1,              icon: '🔨' },
-  assembler: { name: 'Assembler', cost: 90000,   rot: true,  time: 3.0,      stageIn: 2,              icon: '⚙️' },
-};
-
-/* Machines that transform one item into the next stage of the same material. */
-const PROCESSORS = ['smelter', 'press', 'assembler'];
-
-/* ── Zones ─────────────────────────────────────────────────── */
-/* Concentric rings measured by Chebyshev distance from the map centre, so the
-   factory grows outward from where the player starts. */
-const ZONES = [
-  { base: 0, radius: 10, cost: 0,        level: 1  },
-  { base: 1, radius: 17, cost: 4000,     level: 4  },
-  { base: 2, radius: 24, cost: 250000,   level: 9  },
-  { base: 3, radius: 99, cost: 9000000,  level: 15 },
+/* Two columns with a walking aisle between them, dock across the bottom. */
+const PADS = [
+  { type: 0, x: 0.55, y: 0.45, cost: 0,        level: 1  },
+  { type: 1, x: 0.55, y: 3.05, cost: 350,      level: 2  },
+  { type: 0, x: 5.25, y: 0.45, cost: 3500,     level: 3  },
+  { type: 2, x: 0.55, y: 5.65, cost: 20000,    level: 5  },
+  { type: 1, x: 5.25, y: 3.05, cost: 90000,    level: 7  },
+  { type: 3, x: 0.55, y: 8.25, cost: 500000,   level: 9  },
+  { type: 2, x: 5.25, y: 5.65, cost: 4000000,  level: 12 },
+  { type: 3, x: 5.25, y: 8.25, cost: 40000000, level: 15 },
 ];
 
-/* ── One-off unlocks (the tycoon "buy pad" list) ───────────── */
-const UNLOCKS = [
-  { id: 'smelter',   name: 'Smelter',      desc: 'Ore → Ingot. Worth 4× as much.',        cost: 900,      level: 2  },
-  { id: 'fastbelt',  name: 'Fast Belt',    desc: 'Moves items 2.4× faster.',              cost: 9000,     level: 5  },
-  { id: 'press',     name: 'Press',        desc: 'Ingot → Plate. Worth 11× the ore.',     cost: 40000,    level: 7  },
-  { id: 'autosell',  name: 'Auto-Seller',  desc: 'Sells everything in storage, forever.', cost: 300000,   level: 10 },
-  { id: 'assembler', name: 'Assembler',    desc: 'Plate → Component. Worth 30× the ore.', cost: 1500000,  level: 12 },
+const DOCK  = { x: 2.3, y: 10.9, w: 3.4, h: 1.9 };
+const IDLE_SPOT = { x: 4.0, y: 9.9 };
+
+/* ── Global upgrades ───────────────────────────────────────── */
+const GLOBALS = [
+  { id: 'hire',  name: 'Hire Worker',  icon: '🧑‍🏭', base: 900,  growth: 3.1, max: 5,
+    desc: 'Another pair of hands on the floor',
+    label: n => `${n + 1} worker${n ? 's' : ''}` },
+  { id: 'boots', name: 'Fast Boots',   icon: '👟', base: 500,  growth: 1.65,
+    desc: 'Workers move quicker',
+    effect: n => 1 + n * 0.16, label: n => `+${Math.round(n * 16)}% walk speed` },
+  { id: 'truck', name: 'Bigger Trucks', icon: '🚚', base: 1800, growth: 1.8,
+    desc: 'Trucks arrive sooner and haul more',
+    effect: n => 1 + n * 0.2,  label: n => `+${Math.round(n * 20)}% shipping` },
+  { id: 'deal',  name: 'Better Deals', icon: '🤝', base: 4000, growth: 1.95,
+    desc: 'Everything sells for more',
+    effect: n => 1 + n * 0.12, label: n => `+${Math.round(n * 12)}% prices` },
 ];
 
-/* ── Repeatable upgrades ───────────────────────────────────── */
-/* value(n) is the effect at level n; cost(n) is the price of the NEXT level. */
-const UPGRADES = [
-  { id: 'drill',   name: 'Drill Speed',   icon: '⛏️', desc: 'Miners work faster',
-    base: 300,   growth: 1.55, effect: n => 1 + n * 0.15, label: n => `+${Math.round(n * 15)}% mining` },
-  { id: 'motor',   name: 'Belt Motors',   icon: '➡️', desc: 'Belts move quicker',
-    base: 500,   growth: 1.6,  effect: n => 1 + n * 0.12, label: n => `+${Math.round(n * 12)}% belt speed` },
-  { id: 'furnace', name: 'Heat Coils',    icon: '🔥', desc: 'Processing machines run faster',
-    base: 1200,  growth: 1.6,  effect: n => 1 + n * 0.15, label: n => `+${Math.round(n * 15)}% processing` },
-  { id: 'market',  name: 'Market Deals',  icon: '💰', desc: 'Everything sells for more',
-    base: 2500,  growth: 1.75, effect: n => 1 + n * 0.10, label: n => `+${Math.round(n * 10)}% sell price` },
-  { id: 'crate',   name: 'Crate Lining',  icon: '📦', desc: 'Boxes hold more',
-    base: 400,   growth: 1.5,  effect: n => 1 + n * 0.5,  label: n => `+${Math.round(n * 50)}% storage` },
-];
+const globalCost = (g, n) => Math.floor(g.base * Math.pow(g.growth, n));
 
-const upgradeCost = (u, n) => Math.floor(u.base * Math.pow(u.growth, n));
+const AUTOCOLLECT_COST = 30000;
+const AUTOCOLLECT_LEVEL = 6;
+
+/* Station upgrades follow a classic idle curve — always affordable soon. */
+const stationCost = (type, level) => Math.floor(STATIONS[type].upBase * Math.pow(1.19, level - 1));
+const stationTime = (type, level) => STATIONS[type].time / (1 + (level - 1) * 0.09);
+const stationCap  = level => 3 + Math.floor((level - 1) / 4);
 
 /* ── Levels ────────────────────────────────────────────────── */
-/* XP is the raw (pre-multiplier) value of everything sold, so deeper
-   production lines level you faster than volume alone. */
-const xpForLevel = n => Math.floor(90 * Math.pow(1.44, n - 1));
+const xpForLevel = n => Math.floor(140 * Math.pow(1.52, n - 1));
 
 /* ── Prestige ──────────────────────────────────────────────── */
-const PRESTIGE_AT = 500000;                 // lifetime earnings needed
+const PRESTIGE_AT = 750000;
 const blueprintsFor = earned => Math.floor(Math.sqrt(earned / PRESTIGE_AT));
-const blueprintBonus = bp => 1 + bp * 0.2;  // +20% income per blueprint
+const blueprintBonus = bp => 1 + bp * 0.25;
+
+/* ── Idle ──────────────────────────────────────────────────── */
+const OFFLINE_CAP_HOURS = 3;
+const OFFLINE_RATE = 0.5;          // fraction of live earnings paid while away
 
 /* ── Formatting ────────────────────────────────────────────── */
-const SUFFIX = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi'];
+const SUFFIX = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx'];
 
 function fmt(n) {
   n = Math.floor(n);

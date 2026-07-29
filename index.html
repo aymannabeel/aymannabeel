@@ -28,13 +28,9 @@
       <span class="value" id="money">$0</span>
     </div>
     <div class="stat">
-      <span class="label">Storage</span>
-      <span class="value stat-split"><b id="stored">0</b><i id="rate">0/m</i></span>
+      <span class="label">Income</span>
+      <span class="value stat-split"><b id="rate">$0/s</b><i id="shipped">0</i></span>
     </div>
-    <button id="sell" class="sell" disabled>
-      <span class="sell-title">SELL</span>
-      <span class="sell-sub" id="sell-value">$0</span>
-    </button>
   </div>
   <div class="xpbar">
     <div class="xpfill" id="xpfill"></div>
@@ -60,16 +56,13 @@
     <span class="shop-ico">🛒</span>
     <span class="badge" id="badge-shop"></span>
   </button>
-  <button id="btn-rotate" class="round" title="Rotate">
-    <svg viewBox="0 0 24 24"><path d="M12 5V2L8 6l4 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>
-  </button>
   <button id="btn-sound" class="round" title="Sound">
     <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 5V4L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
   </button>
 </div>
 
-<!-- ── Build bar (populated by ui.js) ────────────────────── -->
-<nav id="buildbar"></nav>
+<!-- ── Collect-all ───────────────────────────────────────── -->
+<button id="btn-collect" class="collect hidden">💰 Collect All</button>
 
 <!-- ── Toast ─────────────────────────────────────────────── -->
 <div id="toast"></div>
@@ -82,10 +75,8 @@
       <button id="sheet-close" class="x">✕</button>
     </div>
     <div class="tabs">
-      <button class="tab on" data-tab="machines">Machines</button>
-      <button class="tab" data-tab="upgrades">Upgrades</button>
-      <button class="tab" data-tab="zones">Zones</button>
-      <button class="tab" data-tab="prestige">Rebuild</button>
+      <button class="tab on" data-tab="upgrades">Upgrades</button>
+      <button class="tab" data-tab="prestige">New Factory</button>
     </div>
     <div id="sheet-body"></div>
     <button id="btn-reset" class="wide danger">Wipe save and start over</button>

@@ -104,7 +104,7 @@ html, body {
   white-space:nowrap; overflow:hidden;
 }
 /* Storage shows its count big and its throughput small, on one baseline. */
-.stat-split { display:flex; align-items:baseline; justify-content:space-between; gap:6px; }
+.stat-split { display:flex; align-items:baseline; justify-content:space-between; gap:9px; }
 .stat-split b { font-weight:900; }
 .stat-split i {
   font-style:normal; font-size:10.5px; font-weight:800;
@@ -244,38 +244,28 @@ html, body {
 #btn-rotate.spin svg { animation:spin .3s ease; }
 @keyframes spin { from{transform:rotate(0)} to{transform:rotate(90deg)} }
 
-/* ── Build bar ───────────────────────────────────────────── */
-#buildbar {
-  position:fixed; left:0; right:0; bottom:0;
+/* ── Collect-all button ──────────────────────────────────── */
+.collect {
+  position:fixed; left:50%;
+  bottom:calc(var(--safe-b) + 14px);
+  transform:translateX(-50%);
   z-index:10;
-  display:flex; gap:6px;
-  padding:10px 8px calc(var(--safe-b) + 9px);
-  background:linear-gradient(180deg, rgba(201,189,162,0), rgba(201,189,162,.92) 40%);
-  overflow-x:auto; scrollbar-width:none;
+  border:2px solid #fff; border-radius:999px;
+  padding:13px 26px;
+  font-family:inherit; font-size:15px; font-weight:900;
+  color:#fff;
+  background:linear-gradient(180deg,#5ce0ad,var(--mint));
+  box-shadow:0 5px 0 var(--mint-d), 0 8px 20px rgba(38,163,123,.35);
+  text-shadow:0 2px 0 rgba(0,0,0,.15);
+  transition:transform .07s, box-shadow .07s, opacity .2s;
+  animation:collectPulse 1.8s ease-in-out infinite;
 }
-#buildbar::-webkit-scrollbar { display:none; }
-.tool {
-  flex:1 0 66px;
-  border:2px solid #fff;
-  border-radius:16px;
-  background:var(--card);
-  color:var(--ink); font-family:inherit;
-  padding:7px 2px 5px;
-  display:flex; flex-direction:column; align-items:center; gap:1px;
-  box-shadow:0 4px 0 var(--edge), 0 6px 12px rgba(74,56,38,.16);
-  transition:transform .07s, box-shadow .07s, background .15s;
+.collect:active { transform:translateX(-50%) translateY(5px); box-shadow:0 0 0 var(--mint-d); }
+.collect.hidden { opacity:0; pointer-events:none; }
+@keyframes collectPulse {
+  0%,100% { transform:translateX(-50%) scale(1); }
+  50%     { transform:translateX(-50%) scale(1.05); }
 }
-.tool:active { transform:translateY(4px); box-shadow:0 0 0 var(--edge); }
-.tool .ico { font-size:21px; line-height:1.15; }
-.tool .nm  { font-size:11px; font-weight:900; }
-.tool .pr  { font-size:10px; color:var(--ink-dim); font-weight:800; font-variant-numeric:tabular-nums; }
-.tool.selected {
-  background:linear-gradient(180deg,#ffe9a8,var(--gold));
-  box-shadow:0 4px 0 var(--gold-d), 0 6px 14px rgba(217,150,20,.35);
-}
-.tool.selected .pr { color:#7a5600; }
-.tool.broke .pr { color:var(--coral-d); }
-.tool.broke .ico { opacity:.4; }
 
 /* ── Toast ───────────────────────────────────────────────── */
 #toast {
@@ -441,13 +431,9 @@ html, body {
       <span class="value" id="money">$0</span>
     </div>
     <div class="stat">
-      <span class="label">Storage</span>
-      <span class="value stat-split"><b id="stored">0</b><i id="rate">0/m</i></span>
+      <span class="label">Income</span>
+      <span class="value stat-split"><b id="rate">$0/s</b><i id="shipped">0</i></span>
     </div>
-    <button id="sell" class="sell" disabled>
-      <span class="sell-title">SELL</span>
-      <span class="sell-sub" id="sell-value">$0</span>
-    </button>
   </div>
   <div class="xpbar">
     <div class="xpfill" id="xpfill"></div>
@@ -473,16 +459,13 @@ html, body {
     <span class="shop-ico">🛒</span>
     <span class="badge" id="badge-shop"></span>
   </button>
-  <button id="btn-rotate" class="round" title="Rotate">
-    <svg viewBox="0 0 24 24"><path d="M12 5V2L8 6l4 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>
-  </button>
   <button id="btn-sound" class="round" title="Sound">
     <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 5V4L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
   </button>
 </div>
 
-<!-- ── Build bar (populated by ui.js) ────────────────────── -->
-<nav id="buildbar"></nav>
+<!-- ── Collect-all ───────────────────────────────────────── -->
+<button id="btn-collect" class="collect hidden">💰 Collect All</button>
 
 <!-- ── Toast ─────────────────────────────────────────────── -->
 <div id="toast"></div>
@@ -495,10 +478,8 @@ html, body {
       <button id="sheet-close" class="x">✕</button>
     </div>
     <div class="tabs">
-      <button class="tab on" data-tab="machines">Machines</button>
-      <button class="tab" data-tab="upgrades">Upgrades</button>
-      <button class="tab" data-tab="zones">Zones</button>
-      <button class="tab" data-tab="prestige">Rebuild</button>
+      <button class="tab on" data-tab="upgrades">Upgrades</button>
+      <button class="tab" data-tab="prestige">New Factory</button>
     </div>
     <div id="sheet-body"></div>
     <button id="btn-reset" class="wide danger">Wipe save and start over</button>
@@ -509,102 +490,88 @@ html, body {
 /* ── js/data.js ── */
 /* ──────────────────────────────────────────────────────────
    Factory Forge — content tables
-   Everything the player can unlock, build, upgrade or sell.
+   An idle tycoon: stations produce, workers carry, trucks pay.
    ────────────────────────────────────────────────────────── */
 
-/* Four materials, each richer than the last. A zone is gated behind the
-   previous one, so the map itself is the progression track. */
-/* `ground` paints the floor of a deposit, `rock` the boulders sitting on it,
-   `color`/`hi`/`line` draw the item once it is on a belt. */
-const BASES = [
-  { id: 'iron',     name: 'Iron',     zone: 'Iron Basin',
-    ground: '#b9c6d8', rock: '#7d90ab', color: '#8fa3bd', hi: '#dfe9f5', line: '#4d5f7a', v: 6   },
-  { id: 'copper',   name: 'Copper',   zone: 'Copper Ridge',
-    ground: '#f5b98d', rock: '#e07a3c', color: '#f0803a', hi: '#ffc79c', line: '#a34a17', v: 24  },
-  { id: 'gold',     name: 'Gold',     zone: 'Gold Flats',
-    ground: '#f7dd93', rock: '#e8b81f', color: '#f5c525', hi: '#ffeaa0', line: '#a37c0a', v: 95  },
-  { id: 'titanium', name: 'Titanium', zone: 'Titanium Rift',
-    ground: '#a7e6f2', rock: '#39bfd8', color: '#33c8e0', hi: '#b0f2fb', line: '#187e93', v: 420 },
+/* The production chain. Each station turns the previous product into the
+   next one, and every step is worth far more than the one before it. */
+const PRODUCTS = [
+  { id: 'ore',    name: 'Ore',    value: 8,   color: '#8fa3bd', hi: '#dfe9f5', line: '#4d5f7a' },
+  { id: 'ingot',  name: 'Ingot',  value: 38,  color: '#f0803a', hi: '#ffc79c', line: '#a34a17' },
+  { id: 'plate',  name: 'Plate',  value: 175, color: '#f5c525', hi: '#ffeaa0', line: '#a37c0a' },
+  { id: 'gadget', name: 'Gadget', value: 850, color: '#33c8e0', hi: '#b0f2fb', line: '#187e93' },
 ];
 
-/* Each stage is one machine deeper into the production line and worth
-   dramatically more, which is what makes long belt chains pay off. */
-const STAGES = [
-  { id: 'ore',   name: 'Ore',       mult: 1,  machine: 'miner'     },
-  { id: 'ingot', name: 'Ingot',     mult: 4,  machine: 'smelter'   },
-  { id: 'plate', name: 'Plate',     mult: 11, machine: 'press'     },
-  { id: 'comp',  name: 'Component', mult: 30, machine: 'assembler' },
+/* A station of type k makes PRODUCTS[k] and eats PRODUCTS[k-1]. */
+const STATIONS = [
+  { id: 'drill',     name: 'Drill',     icon: '⛏️', time: 2.4, upBase: 90,     skin: ['#a8bcd6', '#6d84a5', '#41536e'] },
+  { id: 'furnace',   name: 'Furnace',   icon: '🔥', time: 2.8, upBase: 700,    skin: ['#ffa268', '#ef6b3a', '#a83f1c'] },
+  { id: 'press',     name: 'Press',     icon: '🔨', time: 3.2, upBase: 18000,  skin: ['#b0a3f2', '#7f6ad8', '#54459b'] },
+  { id: 'assembler', name: 'Assembler', icon: '⚙️', time: 3.6, upBase: 420000, skin: ['#68e0b6', '#33b389', '#1f7a5c'] },
 ];
 
-/* An item is a single integer: base * 4 + stage. Cheap to store and to save. */
-const itemId    = (base, stage) => base * 4 + stage;
-const itemBase  = id => id >> 2;
-const itemStage = id => id & 3;
-const itemName  = id => `${BASES[itemBase(id)].name} ${STAGES[itemStage(id)].name}`;
-const itemValue = id => Math.round(BASES[itemBase(id)].v * STAGES[itemStage(id)].mult);
+/* ── Floor layout ──────────────────────────────────────────── */
+/* Measured in tiles. The whole floor is scaled to fit the phone screen, so
+   there is no camera to manage — everything is always visible. */
+const FLOOR_W = 8;
+const FLOOR_H = 13.2;
+const ST_SIZE = 2.2;
 
-/* ── Machines ──────────────────────────────────────────────── */
-const TYPES = {
-  miner:     { name: 'Miner',     cost: 65,      rot: true,  needsOre: true, time: 1.15, stageIn: -1, icon: '⛏️' },
-  belt:      { name: 'Belt',      cost: 5,       rot: true,  speed: 1.8,                              icon: '➡️' },
-  fastbelt:  { name: 'Fast Belt', cost: 70,      rot: true,  speed: 4.4,                              icon: '⚡' },
-  box:       { name: 'Box',       cost: 45,      rot: false, cap: 200,                                icon: '📦' },
-  smelter:   { name: 'Smelter',   cost: 450,     rot: true,  time: 2.0,      stageIn: 0,              icon: '🔥' },
-  press:     { name: 'Press',     cost: 6000,    rot: true,  time: 2.4,      stageIn: 1,              icon: '🔨' },
-  assembler: { name: 'Assembler', cost: 90000,   rot: true,  time: 3.0,      stageIn: 2,              icon: '⚙️' },
-};
-
-/* Machines that transform one item into the next stage of the same material. */
-const PROCESSORS = ['smelter', 'press', 'assembler'];
-
-/* ── Zones ─────────────────────────────────────────────────── */
-/* Concentric rings measured by Chebyshev distance from the map centre, so the
-   factory grows outward from where the player starts. */
-const ZONES = [
-  { base: 0, radius: 10, cost: 0,        level: 1  },
-  { base: 1, radius: 17, cost: 4000,     level: 4  },
-  { base: 2, radius: 24, cost: 250000,   level: 9  },
-  { base: 3, radius: 99, cost: 9000000,  level: 15 },
+/* Two columns with a walking aisle between them, dock across the bottom. */
+const PADS = [
+  { type: 0, x: 0.55, y: 0.45, cost: 0,        level: 1  },
+  { type: 1, x: 0.55, y: 3.05, cost: 350,      level: 2  },
+  { type: 0, x: 5.25, y: 0.45, cost: 3500,     level: 3  },
+  { type: 2, x: 0.55, y: 5.65, cost: 20000,    level: 5  },
+  { type: 1, x: 5.25, y: 3.05, cost: 90000,    level: 7  },
+  { type: 3, x: 0.55, y: 8.25, cost: 500000,   level: 9  },
+  { type: 2, x: 5.25, y: 5.65, cost: 4000000,  level: 12 },
+  { type: 3, x: 5.25, y: 8.25, cost: 40000000, level: 15 },
 ];
 
-/* ── One-off unlocks (the tycoon "buy pad" list) ───────────── */
-const UNLOCKS = [
-  { id: 'smelter',   name: 'Smelter',      desc: 'Ore → Ingot. Worth 4× as much.',        cost: 900,      level: 2  },
-  { id: 'fastbelt',  name: 'Fast Belt',    desc: 'Moves items 2.4× faster.',              cost: 9000,     level: 5  },
-  { id: 'press',     name: 'Press',        desc: 'Ingot → Plate. Worth 11× the ore.',     cost: 40000,    level: 7  },
-  { id: 'autosell',  name: 'Auto-Seller',  desc: 'Sells everything in storage, forever.', cost: 300000,   level: 10 },
-  { id: 'assembler', name: 'Assembler',    desc: 'Plate → Component. Worth 30× the ore.', cost: 1500000,  level: 12 },
+const DOCK  = { x: 2.3, y: 10.9, w: 3.4, h: 1.9 };
+const IDLE_SPOT = { x: 4.0, y: 9.9 };
+
+/* ── Global upgrades ───────────────────────────────────────── */
+const GLOBALS = [
+  { id: 'hire',  name: 'Hire Worker',  icon: '🧑‍🏭', base: 900,  growth: 3.1, max: 5,
+    desc: 'Another pair of hands on the floor',
+    label: n => `${n + 1} worker${n ? 's' : ''}` },
+  { id: 'boots', name: 'Fast Boots',   icon: '👟', base: 500,  growth: 1.65,
+    desc: 'Workers move quicker',
+    effect: n => 1 + n * 0.16, label: n => `+${Math.round(n * 16)}% walk speed` },
+  { id: 'truck', name: 'Bigger Trucks', icon: '🚚', base: 1800, growth: 1.8,
+    desc: 'Trucks arrive sooner and haul more',
+    effect: n => 1 + n * 0.2,  label: n => `+${Math.round(n * 20)}% shipping` },
+  { id: 'deal',  name: 'Better Deals', icon: '🤝', base: 4000, growth: 1.95,
+    desc: 'Everything sells for more',
+    effect: n => 1 + n * 0.12, label: n => `+${Math.round(n * 12)}% prices` },
 ];
 
-/* ── Repeatable upgrades ───────────────────────────────────── */
-/* value(n) is the effect at level n; cost(n) is the price of the NEXT level. */
-const UPGRADES = [
-  { id: 'drill',   name: 'Drill Speed',   icon: '⛏️', desc: 'Miners work faster',
-    base: 300,   growth: 1.55, effect: n => 1 + n * 0.15, label: n => `+${Math.round(n * 15)}% mining` },
-  { id: 'motor',   name: 'Belt Motors',   icon: '➡️', desc: 'Belts move quicker',
-    base: 500,   growth: 1.6,  effect: n => 1 + n * 0.12, label: n => `+${Math.round(n * 12)}% belt speed` },
-  { id: 'furnace', name: 'Heat Coils',    icon: '🔥', desc: 'Processing machines run faster',
-    base: 1200,  growth: 1.6,  effect: n => 1 + n * 0.15, label: n => `+${Math.round(n * 15)}% processing` },
-  { id: 'market',  name: 'Market Deals',  icon: '💰', desc: 'Everything sells for more',
-    base: 2500,  growth: 1.75, effect: n => 1 + n * 0.10, label: n => `+${Math.round(n * 10)}% sell price` },
-  { id: 'crate',   name: 'Crate Lining',  icon: '📦', desc: 'Boxes hold more',
-    base: 400,   growth: 1.5,  effect: n => 1 + n * 0.5,  label: n => `+${Math.round(n * 50)}% storage` },
-];
+const globalCost = (g, n) => Math.floor(g.base * Math.pow(g.growth, n));
 
-const upgradeCost = (u, n) => Math.floor(u.base * Math.pow(u.growth, n));
+const AUTOCOLLECT_COST = 30000;
+const AUTOCOLLECT_LEVEL = 6;
+
+/* Station upgrades follow a classic idle curve — always affordable soon. */
+const stationCost = (type, level) => Math.floor(STATIONS[type].upBase * Math.pow(1.19, level - 1));
+const stationTime = (type, level) => STATIONS[type].time / (1 + (level - 1) * 0.09);
+const stationCap  = level => 3 + Math.floor((level - 1) / 4);
 
 /* ── Levels ────────────────────────────────────────────────── */
-/* XP is the raw (pre-multiplier) value of everything sold, so deeper
-   production lines level you faster than volume alone. */
-const xpForLevel = n => Math.floor(90 * Math.pow(1.44, n - 1));
+const xpForLevel = n => Math.floor(140 * Math.pow(1.52, n - 1));
 
 /* ── Prestige ──────────────────────────────────────────────── */
-const PRESTIGE_AT = 500000;                 // lifetime earnings needed
+const PRESTIGE_AT = 750000;
 const blueprintsFor = earned => Math.floor(Math.sqrt(earned / PRESTIGE_AT));
-const blueprintBonus = bp => 1 + bp * 0.2;  // +20% income per blueprint
+const blueprintBonus = bp => 1 + bp * 0.25;
+
+/* ── Idle ──────────────────────────────────────────────────── */
+const OFFLINE_CAP_HOURS = 3;
+const OFFLINE_RATE = 0.5;          // fraction of live earnings paid while away
 
 /* ── Formatting ────────────────────────────────────────────── */
-const SUFFIX = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi'];
+const SUFFIX = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx'];
 
 function fmt(n) {
   n = Math.floor(n);
@@ -618,396 +585,323 @@ const money = n => '$' + fmt(n);
 <script>
 /* ── js/core.js ── */
 /* ──────────────────────────────────────────────────────────
-   Factory Forge — world and simulation
+   Factory Forge — idle tycoon simulation
    ────────────────────────────────────────────────────────── */
 
-const MAP_W = 64;
-const MAP_H = 64;
-const CENTER = { x: 32, y: 32 };
-
-/* East, South, West, North — index is the `dir` stored on a building. */
-const DIRS = [
-  { x:  1, y:  0 },
-  { x:  0, y:  1 },
-  { x: -1, y:  0 },
-  { x:  0, y: -1 },
-];
-
-const ITEM_GAP  = 0.30;   // spacing between items on a belt
-const MINER_BUF = 4;      // items a miner holds before it stalls
-const PROC_BUF  = 4;      // items a processor holds on each side
-
 const World = {
-  ore:     new Uint8Array(MAP_W * MAP_H),   // 0 = barren, else 1..3 richness
-  oreBase: new Uint8Array(MAP_W * MAP_H),   // index into BASES
-  grid:    new Array(MAP_W * MAP_H).fill(null),
-  buildings: [],
+  stations: [],          // one entry per built pad, indexed by pad
+  workers:  [],
+  trucks:   [],
+  cash:     [],          // uncollected cash piles
 
-  money: 150,
-  earned: 0,            // lifetime, drives prestige
-  soldCount: 0,
+  dock: { store: [0, 0, 0, 0], cap: 40 },
+
+  money: 250,
+  earned: 0,
+  shipped: 0,
 
   level: 1,
   xp: 0,
 
-  zone: 0,              // highest unlocked zone index
-  unlocked: {},         // { smelter: true, ... }
-  upgrades: {},         // { drill: 3, ... }
+  globals: {},           // { hire: 2, boots: 5, ... }
+  autocollect: false,
 
   blueprints: 0,
   prestiges: 0,
 
-  autoTimer: 0,
-  tick: 0,
-  seed: 1337,
-  start: { x: 32, y: 32 },
+  truckTimer: 0,
+  lastSeen: 0,           // epoch ms, for offline earnings
 
-  // Smoothed throughput readout.
-  producedAcc: 0, rateTime: 0, rate: 0,
+  earnAcc: 0, earnTime: 0, rate: 0,   // smoothed $/sec readout
 };
 
 /* Events the UI hooks into so the simulation stays presentation-free. */
-const Events = { levelUp: null, sold: null, produced: null, unlocked: null };
+const Events = { levelUp: null, paid: null, collected: null, built: null, upgraded: null };
 
-const idx      = (x, y) => y * MAP_W + x;
-const inBounds = (x, y) => x >= 0 && y >= 0 && x < MAP_W && y < MAP_H;
-const oreAt    = (x, y) => (inBounds(x, y) ? World.ore[idx(x, y)] : 0);
-const baseAt   = (x, y) => (inBounds(x, y) ? World.oreBase[idx(x, y)] : 0);
-const at       = (x, y) => (inBounds(x, y) ? World.grid[idx(x, y)] : null);
-
-/* Which zone ring a tile belongs to. */
-function zoneOf(x, y) {
-  const d = Math.max(Math.abs(x - CENTER.x), Math.abs(y - CENTER.y));
-  for (let i = 0; i < ZONES.length; i++) if (d < ZONES[i].radius) return i;
-  return ZONES.length - 1;
-}
-const zoneUnlocked = (x, y) => zoneOf(x, y) <= World.zone;
-
-/* ── upgrade-derived numbers ───────────────────────────────── */
-const upLevel = id => World.upgrades[id] | 0;
-function upEffect(id) {
-  const u = UPGRADES.find(u => u.id === id);
-  return u ? u.effect(upLevel(id)) : 1;
+/* ── derived numbers ───────────────────────────────────────── */
+const gLevel = id => World.globals[id] | 0;
+function gEffect(id) {
+  const g = GLOBALS.find(g => g.id === id);
+  return g && g.effect ? g.effect(gLevel(id)) : 1;
 }
 
-const minerTime  = () => TYPES.miner.time / upEffect('drill');
-const beltSpeed  = b  => TYPES[b.type].speed * upEffect('motor');
-const procTime   = t  => TYPES[t].time / upEffect('furnace');
-const boxCap     = () => Math.floor(TYPES.box.cap * upEffect('crate'));
-const sellMult   = () => upEffect('market') * blueprintBonus(World.blueprints);
+const workerCount = () => 1 + gLevel('hire');
+const walkSpeed   = () => 2.6 * gEffect('boots');
+const priceMult   = () => gEffect('deal') * blueprintBonus(World.blueprints);
+const truckMult   = () => gEffect('truck');
+const truckGap    = () => Math.max(1.6, 9 / truckMult());
+const truckCap    = () => Math.floor(6 * truckMult()) + 4;
 
-/* ── deterministic value noise ─────────────────────────────── */
-function hash2(x, y, seed) {
-  let h = (x * 374761393 + y * 668265263 + seed * 1013904223) | 0;
-  h = (h ^ (h >>> 13)) * 1274126177;
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
+const padCenter = p => ({ x: p.x + ST_SIZE / 2, y: p.y + ST_SIZE / 2 });
+
+/* Workers stand beside a station, on the aisle side, so they never cover its
+   icon or the upgrade bubble hanging off its bottom edge. */
+function approachSpot(pad) {
+  const p = PADS[pad];
+  const left = p.x < FLOOR_W / 2;
+  return { x: left ? p.x + ST_SIZE + 0.42 : p.x - 0.42, y: p.y + ST_SIZE * 0.55 };
+}
+const dockCenter = () => ({ x: DOCK.x + DOCK.w / 2, y: DOCK.y + DOCK.h / 2 });
+
+const dockTotal = () => World.dock.store.reduce((a, b) => a + b, 0);
+
+/* ── building and upgrading ────────────────────────────────── */
+function padUnlocked(i) {
+  const p = PADS[i];
+  return World.level >= p.level;
 }
 
-/* Scatter ore patches, each carrying the material of the ring it sits in. */
-function generateOre(seed) {
-  World.ore.fill(0);
-  World.oreBase.fill(0);
-  const centres = [];
-
-  for (let z = 0; z < ZONES.length; z++) {
-    const inner = z === 0 ? 0 : ZONES[z - 1].radius;
-    const outer = Math.min(ZONES[z].radius, 31);
-    const count = z === 0 ? 7 : 12;
-
-    for (let i = 0; i < count; i++) {
-      const seedI = seed + z * 977 + i * 31;
-      // Walk the ring: pick an angle, then a radius inside this zone's band.
-      const ang  = hash2(i, z * 7 + 3, seedI) * Math.PI * 2;
-      const band = inner + 2 + hash2(i, z * 11 + 5, seedI) * Math.max(1, outer - inner - 3);
-      const cx = Math.round(CENTER.x + Math.cos(ang) * band);
-      const cy = Math.round(CENTER.y + Math.sin(ang) * band);
-      if (!inBounds(cx, cy) || zoneOf(cx, cy) !== z) continue;
-
-      const r = 2.3 + hash2(i, z * 13 + 9, seedI) * 3.0;
-      if (z === 0) centres.push({ cx, cy });
-
-      for (let y = Math.floor(cy - r - 2); y <= cy + r + 2; y++) {
-        for (let x = Math.floor(cx - r - 2); x <= cx + r + 2; x++) {
-          if (!inBounds(x, y) || zoneOf(x, y) !== z) continue;
-          const d = Math.hypot(x - cx, y - cy);
-          const wobble = (hash2(x, y, seedI) - 0.5) * 1.9;
-          if (d + wobble > r) continue;
-          const rich = d < r * 0.45 ? 3 : d < r * 0.78 ? 2 : 1;
-          if (rich > World.ore[idx(x, y)]) {
-            World.ore[idx(x, y)] = rich;
-            World.oreBase[idx(x, y)] = ZONES[z].base;
-          }
-        }
-      }
-    }
-  }
-
-  // Start on the home-zone patch closest to the middle.
-  let best = centres[0] || { cx: CENTER.x, cy: CENTER.y }, bestD = Infinity;
-  for (const c of centres) {
-    const d = Math.hypot(c.cx - CENTER.x, c.cy - CENTER.y);
-    if (d < bestD) { bestD = d; best = c; }
-  }
-  World.start = { x: best.cx, y: best.cy };
-}
-
-/* ── buildings ─────────────────────────────────────────────── */
-function makeBuilding(type, x, y, dir) {
-  const b = { type, x, y, dir: dir | 0 };
-  if (type === 'belt' || type === 'fastbelt') b.items = [];
-  else if (type === 'miner') { b.buffer = 0; b.timer = 0; b.stalled = false; }
-  else if (type === 'box')   { b.store = new Array(16).fill(0); b.total = 0; }
-  else if (PROCESSORS.includes(type)) {
-    b.inRes = -1; b.inCount = 0; b.outRes = -1; b.outCount = 0;
-    b.timer = 0; b.working = false; b.stalled = false;
-  }
-  return b;
-}
-
-const isBelt = b => b && (b.type === 'belt' || b.type === 'fastbelt');
-const isUnlocked = type =>
-  type === 'miner' || type === 'belt' || type === 'box' || !!World.unlocked[type];
-
-function canPlace(type, x, y) {
-  if (!inBounds(x, y)) return 'Outside the map';
-  if (!isUnlocked(type)) return `${TYPES[type].name} is locked`;
-  if (!zoneUnlocked(x, y)) return `${BASES[ZONES[zoneOf(x, y)].base].zone} is locked`;
-  if (TYPES[type].needsOre && !oreAt(x, y)) return 'Miners only work on ore';
-  const there = at(x, y);
-  if (there && !(isBelt(there) && (type === 'belt' || type === 'fastbelt'))) {
-    return 'Something is already here';
-  }
-  if (World.money < TYPES[type].cost) return `Need ${money(TYPES[type].cost)}`;
+function canBuild(i) {
+  if (World.stations[i]) return 'Already built';
+  if (!padUnlocked(i)) return `Needs level ${PADS[i].level}`;
+  if (World.money < PADS[i].cost) return `Need ${money(PADS[i].cost)}`;
   return null;
 }
 
-function place(type, x, y, dir) {
-  const there = at(x, y);
-
-  // Re-laying the same belt tier over itself just re-aims it, for free.
-  if (isBelt(there) && (type === 'belt' || type === 'fastbelt')) {
-    if (there.type === type) {
-      if (there.dir === dir) return null;
-      there.dir = dir;
-      return there;
-    }
-    // Upgrading belt tier: pay the difference in place, keep the cargo.
-    if (World.money < TYPES[type].cost) return null;
-    World.money -= TYPES[type].cost;
-    there.type = type;
-    there.dir = dir;
-    return there;
-  }
-
-  if (canPlace(type, x, y)) return null;
-
-  const b = makeBuilding(type, x, y, dir);
-  World.grid[idx(x, y)] = b;
-  World.buildings.push(b);
-  World.money -= TYPES[type].cost;
-  return b;
+function buildStation(i) {
+  if (canBuild(i)) return false;
+  World.money -= PADS[i].cost;
+  World.stations[i] = {
+    pad: i, type: PADS[i].type, level: 1,
+    in: 0, out: 0, inRes: 0, outRes: 0,
+    timer: 0, working: false,
+  };
+  if (Events.built) Events.built(World.stations[i]);
+  return true;
 }
 
-function demolish(x, y) {
-  const b = at(x, y);
-  if (!b) return null;
-
-  World.grid[idx(x, y)] = null;
-  World.buildings.splice(World.buildings.indexOf(b), 1);
-
-  let refund = Math.floor(TYPES[b.type].cost / 2);
-  if (b.type === 'box' && b.total) refund += sellStore(b.store);   // cash out contents
-  World.money += refund;
-  return { building: b, refund };
+function upgradeStation(i) {
+  const s = World.stations[i];
+  if (!s) return false;
+  const cost = stationCost(s.type, s.level);
+  if (World.money < cost) return false;
+  World.money -= cost;
+  s.level++;
+  if (Events.upgraded) Events.upgraded(s);
+  return true;
 }
 
-/* ── item transfer ─────────────────────────────────────────── */
-function beltHasRoom(belt) {
-  if (!belt.items.length) return true;
-  return belt.items[belt.items.length - 1].pos >= ITEM_GAP;
+function buyGlobal(id) {
+  const g = GLOBALS.find(g => g.id === id);
+  if (!g) return false;
+  const n = gLevel(id);
+  if (g.max !== undefined && n >= g.max) return false;
+  const cost = globalCost(g, n);
+  if (World.money < cost) return false;
+  World.money -= cost;
+  World.globals[id] = n + 1;
+  if (id === 'hire') syncWorkers();
+  return true;
 }
 
-/* Push item `res` into whatever occupies (x, y). True if it was accepted. */
-function pushInto(x, y, res, fromDir) {
-  const t = at(x, y);
-  if (!t) return false;
-
-  if (isBelt(t)) {
-    if ((t.dir + 2) % 4 === fromDir) return false;      // refuses head-on feeds
-    if (!beltHasRoom(t)) return false;
-    t.items.push({ res, pos: 0, moved: World.tick });
-    return true;
-  }
-
-  if (t.type === 'box') {
-    if (t.total >= boxCap()) return false;
-    t.store[res]++;
-    t.total++;
-    return true;
-  }
-
-  if (PROCESSORS.includes(t.type)) {
-    if (itemStage(res) !== TYPES[t.type].stageIn) return false;   // wrong stage
-    if (t.inRes !== -1 && t.inRes !== res) return false;          // one material at a time
-    if (t.inCount >= PROC_BUF) return false;
-    t.inRes = res;
-    t.inCount++;
-    return true;
-  }
-
-  return false;
+function buyAutocollect() {
+  if (World.autocollect) return false;
+  if (World.level < AUTOCOLLECT_LEVEL || World.money < AUTOCOLLECT_COST) return false;
+  World.money -= AUTOCOLLECT_COST;
+  World.autocollect = true;
+  return true;
 }
 
-/* ── simulation ────────────────────────────────────────────── */
-function update(dt) {
-  World.tick++;
-
-  for (const b of World.buildings) {
-    if (isBelt(b)) updateBelt(b, beltSpeed(b) * dt);
-    else if (b.type === 'miner') updateMiner(b, dt);
-    else if (PROCESSORS.includes(b.type)) updateProcessor(b, dt);
+/* ── workers ───────────────────────────────────────────────── */
+function syncWorkers() {
+  const want = workerCount();
+  while (World.workers.length < want) {
+    World.workers.push({
+      x: IDLE_SPOT.x + (Math.random() - 0.5) * 1.4,
+      y: IDLE_SPOT.y + (Math.random() - 0.5) * 0.8,
+      tx: IDLE_SPOT.x, ty: IDLE_SPOT.y,
+      job: null, carry: -1, bob: Math.random() * 6.28, face: 1,
+    });
   }
-
-  if (World.unlocked.autosell) {
-    World.autoTimer += dt;
-    if (World.autoTimer >= 2) { World.autoTimer = 0; sellAll(true); }
-  }
-
-  World.rateTime += dt;
-  if (World.rateTime >= 1) {
-    const perMin = (World.producedAcc / World.rateTime) * 60;
-    World.rate = World.rate * 0.7 + perMin * 0.3;
-    World.producedAcc = 0;
-    World.rateTime = 0;
-  }
+  World.workers.length = want;
 }
 
-function updateBelt(belt, step) {
-  const items = belt.items;
-
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i];
-    if (it.moved === World.tick) continue;        // handed over this frame already
-    const limit = i === 0 ? 1 : items[i - 1].pos - ITEM_GAP;
-    it.pos = Math.min(it.pos + step, limit);
-    if (it.pos < 0) it.pos = 0;
+/* Where a station's output should go: the next tier if one is built,
+   otherwise the loading dock. */
+function destinationFor(s) {
+  const nextType = s.type + 1;
+  let best = null, bestD = Infinity;
+  const from = padCenter(PADS[s.pad]);
+  for (const t of World.stations) {
+    if (!t || t.type !== nextType) continue;
+    if (t.in + t.inRes >= stationCap(t.level)) continue;
+    const c = padCenter(PADS[t.pad]);
+    const d = Math.hypot(c.x - from.x, c.y - from.y);
+    if (d < bestD) { bestD = d; best = t; }
   }
-
-  const lead = items[0];
-  if (!lead || lead.pos < 1) return;
-
-  const d = DIRS[belt.dir];
-  if (pushInto(belt.x + d.x, belt.y + d.y, lead.res, belt.dir)) items.shift();
+  if (best) return { kind: 'station', station: best };
+  if (dockTotal() < World.dock.cap) return { kind: 'dock' };
+  return null;
 }
 
-function updateMiner(miner, dt) {
-  const time = minerTime();
-  miner.timer += dt;
-  if (miner.timer >= time && miner.buffer < MINER_BUF) {
-    miner.timer = 0;
-    miner.buffer++;
-  }
-  if (miner.timer > time) miner.timer = time;     // hold at "ready"
-
-  miner.stalled = false;
-  if (miner.buffer > 0) {
-    const res = itemId(baseAt(miner.x, miner.y), 0);
-    const d = DIRS[miner.dir];
-    if (pushInto(miner.x + d.x, miner.y + d.y, res, miner.dir)) {
-      miner.buffer--;
-      World.producedAcc++;
-      if (Events.produced) Events.produced(miner, res);
-    } else if (miner.buffer >= MINER_BUF) {
-      miner.stalled = true;
+/* Deepest-first, so finished goods clear before raw ones pile up. */
+function findJob() {
+  for (let type = STATIONS.length - 1; type >= 0; type--) {
+    for (const s of World.stations) {
+      if (!s || s.type !== type) continue;
+      if (s.out - s.outRes <= 0) continue;
+      const dest = destinationFor(s);
+      if (!dest) continue;
+      s.outRes++;
+      if (dest.kind === 'station') dest.station.inRes++;
+      return { from: s, dest };
     }
   }
+  return null;
 }
 
-function updateProcessor(m, dt) {
-  const time = procTime(m.type);
-  m.working = false;
-  m.stalled = false;
+function updateWorker(w, dt) {
+  const speed = walkSpeed();
 
-  if (m.inCount > 0 && m.outCount < PROC_BUF) {
-    const out = itemId(itemBase(m.inRes), itemStage(m.inRes) + 1);
-    // The output buffer holds one material at a time; wait for it to drain
-    // before starting a different one, rather than consuming the input now.
-    if (m.outRes !== -1 && m.outRes !== out) {
-      m.stalled = true;
+  if (!w.job) {
+    w.job = findJob();
+    if (!w.job) {
+      // Drift back to the aisle so idle workers do not stand in the dock.
+      w.tx = IDLE_SPOT.x + (w.idleOff || 0);
+      w.ty = IDLE_SPOT.y;
     } else {
-      m.working = true;
-      m.timer += dt;
-      if (m.timer >= time) {
-        m.timer = 0;
-        m.inCount--;
-        if (m.inCount === 0) m.inRes = -1;
-        m.outRes = out;
-        m.outCount++;
-        World.producedAcc++;
-        if (Events.produced) Events.produced(m, out);
+      const c = approachSpot(w.job.from.pad);
+      w.tx = c.x; w.ty = c.y;
+      w.phase = 'pickup';
+    }
+  }
+
+  const dx = w.tx - w.x, dy = w.ty - w.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist > 0.02) {
+    const step = Math.min(dist, speed * dt);
+    w.x += (dx / dist) * step;
+    w.y += (dy / dist) * step;
+    if (Math.abs(dx) > 0.05) w.face = dx > 0 ? 1 : -1;
+    w.bob += dt * 13;
+  }
+  if (!w.job || dist > 0.12) return;
+
+  if (w.phase === 'pickup') {
+    const s = w.job.from;
+    s.out--; s.outRes--;
+    w.carry = s.type;                     // carrying PRODUCTS[s.type]
+    w.phase = 'deliver';
+    const d = w.job.dest;
+    const c = d.kind === 'station' ? approachSpot(d.station.pad) : dockCenter();
+    w.tx = c.x; w.ty = c.y;
+  } else if (w.phase === 'deliver') {
+    const d = w.job.dest;
+    if (d.kind === 'station') { d.station.in++; d.station.inRes--; }
+    else World.dock.store[w.carry]++;
+    w.carry = -1;
+    w.job = null;
+    w.phase = null;
+  }
+}
+
+/* ── stations ──────────────────────────────────────────────── */
+function updateStation(s, dt) {
+  const cap = stationCap(s.level);
+  s.working = false;
+  if (s.out >= cap) return;                       // output tray full
+  if (s.type > 0 && s.in <= 0) return;            // starved of input
+
+  s.working = true;
+  s.timer += dt;
+  const t = stationTime(s.type, s.level);
+  if (s.timer >= t) {
+    s.timer -= t;
+    if (s.type > 0) s.in--;
+    s.out++;
+  }
+}
+
+/* ── trucks ────────────────────────────────────────────────── */
+function updateTrucks(dt) {
+  if (!World.trucks.length) {
+    World.truckTimer += dt;
+    if (World.truckTimer >= truckGap()) {
+      World.truckTimer = 0;
+      World.trucks.push({
+        x: DOCK.x + DOCK.w / 2, y: FLOOR_H + 2.2,
+        state: 'arriving', load: 0, cap: truckCap(), value: 0, wait: 0,
+      });
+    }
+    return;
+  }
+
+  for (let i = World.trucks.length - 1; i >= 0; i--) {
+    const t = World.trucks[i];
+    const parkY = DOCK.y + DOCK.h + 0.35;
+
+    if (t.state === 'arriving') {
+      t.y -= 4.2 * dt;
+      if (t.y <= parkY) { t.y = parkY; t.state = 'loading'; }
+    } else if (t.state === 'loading') {
+      t.wait += dt;
+      // Pull the most valuable goods on the dock first.
+      let moved = 0;
+      while (t.load < t.cap && moved < 1) {
+        let pick = -1;
+        for (let p = PRODUCTS.length - 1; p >= 0; p--) if (World.dock.store[p] > 0) { pick = p; break; }
+        if (pick < 0) break;
+        World.dock.store[pick]--;
+        t.load++;
+        t.value += PRODUCTS[pick].value;
+        moved++;
       }
+      // Leave when full, or after waiting a while with something aboard.
+      if (t.load >= t.cap || (t.wait > 6 && t.load > 0)) {
+        payOut(t);
+        t.state = 'leaving';
+      } else if (t.wait > 14 && t.load === 0) {
+        t.state = 'leaving';                        // nothing to haul, move along
+      }
+    } else {
+      t.y += 5.2 * dt;
+      if (t.y > FLOOR_H + 2.5) World.trucks.splice(i, 1);
     }
-  } else if (m.outCount >= PROC_BUF) {
-    m.stalled = true;
-  }
-
-  if (m.outCount > 0) {
-    const d = DIRS[m.dir];
-    if (pushInto(m.x + d.x, m.y + d.y, m.outRes, m.dir)) {
-      m.outCount--;
-      if (m.outCount === 0) m.outRes = -1;
-    }
   }
 }
 
-/* ── money, xp, levels ─────────────────────────────────────── */
-function storedTotal() {
-  let n = 0;
-  for (const b of World.buildings) if (b.type === 'box') n += b.total;
-  return n;
+function payOut(t) {
+  const cash = Math.floor(t.value * priceMult());
+  if (cash <= 0) return;
+  World.shipped += t.load;
+  addXp(t.value);
+  // Rate tracks money *earned*, not money picked up, so the readout and the
+  // offline payout stay honest even while cash is sitting on the dock.
+  World.earnAcc += cash;
+  dropCash(cash);
+  if (Events.paid) Events.paid(cash, t);
 }
 
-/* Raw (pre-multiplier) value of everything in storage — also the XP it grants. */
-function storedValue() {
-  let v = 0;
-  for (const b of World.buildings) {
-    if (b.type !== 'box') continue;
-    for (let i = 0; i < 16; i++) if (b.store[i]) v += b.store[i] * itemValue(i);
-  }
-  return v;
+/* ── cash piles ────────────────────────────────────────────── */
+function dropCash(amount) {
+  const c = dockCenter();
+  World.cash.push({
+    amount,
+    x: c.x + (Math.random() - 0.5) * DOCK.w * 0.7,
+    y: c.y + (Math.random() - 0.5) * DOCK.h * 0.4,
+    age: 0, pop: 0,
+  });
+  // Never punish the player for not tapping — the oldest pile self-collects.
+  while (World.cash.length > 8) collectCash(0);
 }
 
-/* Empties one store and returns the cash it is worth. */
-function sellStore(store) {
-  let raw = 0, n = 0;
-  for (let i = 0; i < 16; i++) {
-    if (!store[i]) continue;
-    raw += store[i] * itemValue(i);
-    n += store[i];
-    store[i] = 0;
-  }
-  if (!raw) return 0;
-  World.soldCount += n;
-  addXp(raw);
-  const cash = Math.floor(raw * sellMult());
-  World.earned += cash;
-  return cash;
+function collectCash(i) {
+  const c = World.cash[i];
+  if (!c) return 0;
+  World.cash.splice(i, 1);
+  World.money += c.amount;
+  World.earned += c.amount;
+  if (Events.collected) Events.collected(c);
+  return c.amount;
 }
 
-function sellAll(quiet) {
-  let cash = 0;
-  for (const b of World.buildings) {
-    if (b.type !== 'box' || !b.total) continue;
-    cash += sellStore(b.store);
-    b.total = 0;
-  }
-  if (!cash) return 0;
-  World.money += cash;
-  if (Events.sold) Events.sold(cash, quiet);
-  return cash;
+function collectAllCash() {
+  let total = 0;
+  while (World.cash.length) total += collectCash(0);
+  return total;
 }
 
+/* ── xp ────────────────────────────────────────────────────── */
 function addXp(n) {
   World.xp += n;
   let need = xpForLevel(World.level);
@@ -1019,76 +913,68 @@ function addXp(n) {
   }
 }
 
-/* ── shop actions ──────────────────────────────────────────── */
-function buyUnlock(id) {
-  const u = UNLOCKS.find(u => u.id === id);
-  if (!u || World.unlocked[id]) return false;
-  if (World.level < u.level || World.money < u.cost) return false;
-  World.money -= u.cost;
-  World.unlocked[id] = true;
-  if (Events.unlocked) Events.unlocked(u);
-  return true;
+/* ── main step ─────────────────────────────────────────────── */
+function update(dt) {
+  for (const s of World.stations) if (s) updateStation(s, dt);
+  for (const w of World.workers) updateWorker(w, dt);
+  updateTrucks(dt);
+
+  for (let i = World.cash.length - 1; i >= 0; i--) {
+    const c = World.cash[i];
+    c.age += dt;
+    c.pop = Math.min(1, c.pop + dt * 5);
+    if (World.autocollect && c.age > 1.2) collectCash(i);
+  }
+
+  World.earnTime += dt;
+  if (World.earnTime >= 1) {
+    World.rate = World.rate * 0.7 + (World.earnAcc / World.earnTime) * 0.3;
+    World.earnAcc = 0;
+    World.earnTime = 0;
+  }
 }
 
-function buyUpgrade(id) {
-  const u = UPGRADES.find(u => u.id === id);
-  if (!u) return false;
-  const cost = upgradeCost(u, upLevel(id));
-  if (World.money < cost) return false;
-  World.money -= cost;
-  World.upgrades[id] = upLevel(id) + 1;
-  return true;
-}
-
-function buyZone() {
-  const next = World.zone + 1;
-  if (next >= ZONES.length) return false;
-  const z = ZONES[next];
-  if (World.level < z.level || World.money < z.cost) return false;
-  World.money -= z.cost;
-  World.zone = next;
-  if (Events.unlocked) Events.unlocked({ name: BASES[z.base].zone });
-  return true;
-}
-
+/* ── prestige ──────────────────────────────────────────────── */
 const pendingBlueprints = () => Math.max(0, blueprintsFor(World.earned) - World.blueprints);
 
 function prestige() {
   const gain = pendingBlueprints();
   if (gain <= 0) return 0;
   const bp = World.blueprints + gain;
-  const seed = World.seed;
-  const prestiges = World.prestiges + 1;
-  newGame(seed);
+  const pr = World.prestiges + 1;
+  newGame();
   World.blueprints = bp;
-  World.prestiges = prestiges;
+  World.prestiges = pr;
   return gain;
 }
 
-function countMachines() {
-  let n = 0;
-  for (const b of World.buildings) if (!isBelt(b)) n++;
-  return n;
+/* ── offline earnings ──────────────────────────────────────── */
+function claimOffline() {
+  if (!World.lastSeen) return 0;
+  const secs = Math.min((Date.now() - World.lastSeen) / 1000, OFFLINE_CAP_HOURS * 3600);
+  if (secs < 60 || World.rate <= 0) return 0;
+  const cash = Math.floor(World.rate * secs * OFFLINE_RATE);
+  if (cash <= 0) return 0;
+  World.money += cash;
+  World.earned += cash;
+  return cash;
 }
 
 /* ── save / load ───────────────────────────────────────────── */
-const SAVE_KEY = 'factory-forge-v2';
-const SAVE_CODE = { miner: 0, belt: 1, fastbelt: 2, box: 3, smelter: 4, press: 5, assembler: 6 };
-const SAVE_TYPE = Object.keys(SAVE_CODE);
+const SAVE_KEY = 'factory-forge-v3';
 
 function saveGame() {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      v: 2,
-      seed: World.seed,
-      money: World.money, earned: World.earned, sold: World.soldCount,
+      v: 3,
+      money: World.money, earned: World.earned, shipped: World.shipped,
       level: World.level, xp: World.xp,
-      zone: World.zone, unlocked: World.unlocked, upgrades: World.upgrades,
+      globals: World.globals, auto: World.autocollect,
       bp: World.blueprints, pr: World.prestiges,
-      b: World.buildings.map(b => [
-        SAVE_CODE[b.type], b.x, b.y, b.dir,
-        b.type === 'box' ? b.store : 0,
-      ]),
+      rate: World.rate,
+      dock: World.dock.store,
+      seen: Date.now(),
+      st: World.stations.map(s => (s ? [s.pad, s.level, s.in, s.out] : null)),
     }));
   } catch (e) { /* private mode or quota — never interrupt play for this */ }
 }
@@ -1096,100 +982,98 @@ function saveGame() {
 function loadGame() {
   let d;
   try { d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { d = null; }
-  if (!d || d.v !== 2 || !Array.isArray(d.b)) return false;
+  if (!d || d.v !== 3) return false;
 
-  newGame(d.seed || 1337);
-  World.money = d.money ?? 150;
+  newGame();
+  World.money = d.money ?? 250;
   World.earned = d.earned || 0;
-  World.soldCount = d.sold || 0;
+  World.shipped = d.shipped || 0;
   World.level = Math.max(1, d.level || 1);
   World.xp = d.xp || 0;
-  World.zone = Math.min(ZONES.length - 1, d.zone || 0);
-  World.unlocked = d.unlocked || {};
-  World.upgrades = d.upgrades || {};
+  World.globals = d.globals || {};
+  World.autocollect = !!d.auto;
   World.blueprints = d.bp || 0;
   World.prestiges = d.pr || 0;
+  World.rate = d.rate || 0;
+  World.lastSeen = d.seen || 0;
+  if (Array.isArray(d.dock)) for (let i = 0; i < 4; i++) World.dock.store[i] = d.dock[i] | 0;
 
-  for (const [code, x, y, dir, store] of d.b) {
-    const type = SAVE_TYPE[code];
-    if (!type || !inBounds(x, y) || at(x, y)) continue;
-    const b = makeBuilding(type, x, y, dir);
-    if (type === 'box' && Array.isArray(store)) {
-      for (let i = 0; i < 16; i++) b.store[i] = store[i] | 0;
-      b.total = b.store.reduce((a, c) => a + c, 0);
-    }
-    World.grid[idx(x, y)] = b;
-    World.buildings.push(b);
+  World.stations = new Array(PADS.length).fill(null);
+  for (const entry of d.st || []) {
+    if (!entry) continue;
+    const [pad, level, inC, outC] = entry;
+    if (pad == null || !PADS[pad]) continue;
+    World.stations[pad] = {
+      pad, type: PADS[pad].type, level: Math.max(1, level | 0),
+      in: inC | 0, out: outC | 0, inRes: 0, outRes: 0,
+      timer: 0, working: false,
+    };
   }
+  syncWorkers();
   return true;
 }
 
-function newGame(seed) {
-  World.seed = seed ?? ((Math.random() * 1e9) | 0);
-  generateOre(World.seed);
-  World.grid.fill(null);
-  World.buildings.length = 0;
-  World.money = 150;
+function newGame() {
+  World.stations = new Array(PADS.length).fill(null);
+  World.workers.length = 0;
+  World.trucks.length = 0;
+  World.cash.length = 0;
+  World.dock.store = [0, 0, 0, 0];
+  World.money = 250;
   World.earned = 0;
-  World.soldCount = 0;
+  World.shipped = 0;
   World.level = 1;
   World.xp = 0;
-  World.zone = 0;
-  World.unlocked = {};
-  World.upgrades = {};
-  World.autoTimer = 0;
-  World.producedAcc = 0;
+  World.globals = {};
+  World.autocollect = false;
+  World.truckTimer = 0;
   World.rate = 0;
+  World.earnAcc = 0;
+  World.earnTime = 0;
+  buildStation(0);                      // the first drill is free
+  World.money = 250;
+  syncWorkers();
 }
 </script>
 <script>
 /* ── js/render.js ── */
 /* ──────────────────────────────────────────────────────────
    Factory Forge — canvas renderer
-   Bright, chunky, toy-factory look: rounded blocks, fat
-   outlines, soft drop shadows, candy colours.
+   Bright, chunky, toy-factory look. The whole floor is scaled
+   to fit the screen, so there is no camera to drive.
    ────────────────────────────────────────────────────────── */
 
-const TILE = 48;
+const U = 48;                       // pixels per floor tile at zoom 1
+const FONT = 'ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
 
-const Cam = { x: 0, y: 0, zoom: 1, minZoom: 0.35, maxZoom: 2.6, shake: 0 };
+const Cam = { zoom: 1, ox: 0, oy: 0, shake: 0 };
 
 const canvas = document.getElementById('view');
 const ctx    = canvas.getContext('2d');
 let   VW = 0, VH = 0;
 
 const COL = {
-  outside:   '#c9bda2',
-  floorA:    '#f6e7c6',
-  floorB:    '#efdcb5',
-  lockA:     '#b3a68b',
-  lockB:     '#aa9d82',
-  grid:      'rgba(122,96,60,.10)',
-  shadow:    'rgba(88,66,44,.26)',
-
-  /* The belt runs dark so bright cargo reads against it. */
-  beltTop:   '#6b7787',
-  beltBot:   '#4d5666',
-  chev:      '#f2f6fb',
-  beltLine:  '#333b48',
-
-  gold:      '#ffc93c',
-  goldDark:  '#d99614',
-  coral:     '#ff6f59',
-  mint:      '#3ecfa0',
-  sky:       '#56c8f0',
-  ink:       '#4a3826',
-  white:     '#ffffff',
+  outside:  '#c9bda2',
+  floorA:   '#f6e7c6',
+  floorB:   '#efdcb5',
+  wall:     '#e2cfa8',
+  shadow:   'rgba(88,66,44,.26)',
+  pad:      '#e6d3ae',
+  padLine:  '#c9ae7f',
+  dock:     '#8d9aa8',
+  dockDark: '#6d7a89',
+  gold:     '#ffc93c',
+  goldDark: '#d99614',
+  coral:    '#ff6f59',
+  mint:     '#3ecfa0',
+  mintDark: '#26a37b',
+  sky:      '#56c8f0',
+  ink:      '#4a3826',
+  cream:    '#fffaf0',
 };
 
-/* Palette per machine: [top, bottom, outline]. */
-const SKIN = {
-  miner:     ['#a8bcd6', '#6d84a5', '#41536e'],
-  smelter:   ['#ffa268', '#ef6b3a', '#a83f1c'],
-  press:     ['#b0a3f2', '#7f6ad8', '#54459b'],
-  assembler: ['#68e0b6', '#33b389', '#1f7a5c'],
-  box:       ['#e6bd82', '#c08e4e', '#8a5f2c'],
-};
+/* Tap targets rebuilt every frame, in screen space. */
+const HIT = [];
 
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
@@ -1200,11 +1084,26 @@ function resize() {
   canvas.style.width  = VW + 'px';
   canvas.style.height = VH + 'px';
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  fitFloor();
 }
+
+/* Scale the floor into the gap between the HUD and the bottom bar. */
+function fitFloor() {
+  const top = 112, bottom = 66;
+  const availH = Math.max(120, VH - top - bottom);
+  Cam.zoom = Math.min(VW / (FLOOR_W * U), availH / (FLOOR_H * U));
+  Cam.ox = (VW - FLOOR_W * U * Cam.zoom) / 2;
+  Cam.oy = top + (availH - FLOOR_H * U * Cam.zoom) / 2;
+}
+
+let shakeX = 0, shakeY = 0;
+const sx = wx => Cam.ox + wx * U * Cam.zoom + shakeX;
+const sy = wy => Cam.oy + wy * U * Cam.zoom + shakeY;
+const ss = w  => w * U * Cam.zoom;
 
 /* Hand-rolled rounded rect — avoids relying on ctx.roundRect on older Safari. */
 function rr(x, y, w, h, r) {
-  r = Math.min(r, w / 2, h / 2);
+  r = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y,     x + w, y + h, r);
@@ -1214,31 +1113,6 @@ function rr(x, y, w, h, r) {
   ctx.closePath();
 }
 
-/* ── camera ────────────────────────────────────────────────── */
-let shakeX = 0, shakeY = 0;
-
-const worldToScreenX = wx => (wx - Cam.x) * Cam.zoom + VW / 2 + shakeX;
-const worldToScreenY = wy => (wy - Cam.y) * Cam.zoom + VH / 2 + shakeY;
-const screenToWorldX = sx => (sx - shakeX - VW / 2) / Cam.zoom + Cam.x;
-const screenToWorldY = sy => (sy - shakeY - VH / 2) / Cam.zoom + Cam.y;
-
-const screenToTile = (sx, sy) => ({
-  x: Math.floor(screenToWorldX(sx) / TILE),
-  y: Math.floor(screenToWorldY(sy) / TILE),
-});
-
-function centerOn(tx, ty) {
-  Cam.x = (tx + 0.5) * TILE;
-  Cam.y = (ty + 0.5) * TILE;
-}
-
-function clampCamera() {
-  const pad = 8 * TILE;
-  Cam.x = Math.max(-pad, Math.min(MAP_W * TILE + pad, Cam.x));
-  Cam.y = Math.max(-pad, Math.min(MAP_H * TILE + pad, Cam.y));
-  Cam.zoom = Math.max(Cam.minZoom, Math.min(Cam.maxZoom, Cam.zoom));
-}
-
 /* ── particles ─────────────────────────────────────────────── */
 const MAX_PARTICLES = 260;
 const parts = [];
@@ -1246,53 +1120,45 @@ const parts = [];
 function spawn(wx, wy, o) {
   if (parts.length >= MAX_PARTICLES) parts.shift();
   parts.push({
-    x: wx, y: wy,
-    vx: o.vx || 0, vy: o.vy || 0,
-    life: 0, max: o.max || 0.6,
-    r: o.r || 3,
-    color: o.color || '#fff',
-    grav: o.grav ?? 0,
-    kind: o.kind || 'dot',
-    spin: o.spin || 0,
-    rot: o.rot || 0,
+    x: wx, y: wy, vx: o.vx || 0, vy: o.vy || 0,
+    life: 0, max: o.max || 0.6, r: o.r || 3,
+    color: o.color || '#fff', grav: o.grav ?? 0,
+    kind: o.kind || 'dot', spin: o.spin || 0, rot: o.rot || 0,
   });
 }
 
-/* Sparks when a machine finishes an item. */
-function burst(tx, ty, color, n = 6, speed = 60) {
+function burst(wx, wy, color, n = 6, speed = 1.3) {
   for (let i = 0; i < n; i++) {
     const a = (i / n) * 6.2832 + Math.random() * 0.7;
-    spawn((tx + 0.5) * TILE, (ty + 0.5) * TILE, {
+    spawn(wx, wy, {
       vx: Math.cos(a) * speed * (0.5 + Math.random()),
-      vy: Math.sin(a) * speed * (0.5 + Math.random()) - 20,
-      r: 2 + Math.random() * 2.4,
-      color, max: 0.4 + Math.random() * 0.35, grav: 190,
+      vy: Math.sin(a) * speed * (0.5 + Math.random()) - 0.5,
+      r: 2 + Math.random() * 2.2, color,
+      max: 0.4 + Math.random() * 0.3, grav: 4.5,
     });
   }
 }
 
-/* Coins arcing up out of the storage boxes when you cash out. */
-function coinBurst(tx, ty, n = 10) {
+function coinBurst(wx, wy, n = 8) {
   for (let i = 0; i < n; i++) {
-    spawn((tx + 0.5) * TILE, (ty + 0.5) * TILE, {
-      vx: (Math.random() - 0.5) * 150,
-      vy: -110 - Math.random() * 130,
-      r: 5 + Math.random() * 3,
-      kind: 'coin', max: 0.9 + Math.random() * 0.4, grav: 340,
+    spawn(wx, wy, {
+      vx: (Math.random() - 0.5) * 3.2,
+      vy: -2.4 - Math.random() * 2.6,
+      r: 5 + Math.random() * 3, kind: 'coin',
+      max: 0.85 + Math.random() * 0.35, grav: 8,
       spin: (Math.random() - 0.5) * 14,
     });
   }
 }
 
 const CONFETTI = ['#ffc93c', '#ff6f59', '#3ecfa0', '#56c8f0', '#9b7fe8', '#ffffff'];
-function confetti(tx, ty, n = 26) {
+function confetti(wx, wy, n = 26) {
   for (let i = 0; i < n; i++) {
-    spawn((tx + 0.5) * TILE, (ty + 0.5) * TILE, {
-      vx: (Math.random() - 0.5) * 300,
-      vy: -150 - Math.random() * 190,
-      r: 4 + Math.random() * 3.5,
-      color: CONFETTI[i % CONFETTI.length],
-      kind: 'confetti', max: 1.2 + Math.random() * 0.6, grav: 300,
+    spawn(wx, wy, {
+      vx: (Math.random() - 0.5) * 6.5,
+      vy: -3.2 - Math.random() * 4,
+      r: 4 + Math.random() * 3.5, color: CONFETTI[i % CONFETTI.length],
+      kind: 'confetti', max: 1.2 + Math.random() * 0.6, grav: 7,
       spin: (Math.random() - 0.5) * 18,
     });
   }
@@ -1318,33 +1184,22 @@ function updateParticles(dt) {
 function drawParticles() {
   for (const p of parts) {
     const t = p.life / p.max;
-    const x = worldToScreenX(p.x), y = worldToScreenY(p.y);
-    const r = p.r * Cam.zoom;
+    const x = sx(p.x), y = sy(p.y), r = p.r * Cam.zoom;
     ctx.globalAlpha = t > 0.7 ? 1 - (t - 0.7) / 0.3 : 1;
-
     if (p.kind === 'coin') {
-      // Squash on the spin axis so the coin reads as a spinning disc.
       const sq = Math.abs(Math.cos(p.rot));
       ctx.fillStyle = COL.goldDark;
-      ctx.beginPath();
-      ctx.ellipse(x, y, Math.max(1, r * sq), r, 0, 0, 6.2832);
-      ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x, y, Math.max(1, r * sq), r, 0, 0, 6.2832); ctx.fill();
       ctx.fillStyle = COL.gold;
-      ctx.beginPath();
-      ctx.ellipse(x, y, Math.max(0.6, r * sq * 0.68), r * 0.68, 0, 0, 6.2832);
-      ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x, y, Math.max(.6, r * sq * .68), r * .68, 0, 0, 6.2832); ctx.fill();
     } else if (p.kind === 'confetti') {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(p.rot);
+      ctx.save(); ctx.translate(x, y); ctx.rotate(p.rot);
       ctx.fillStyle = p.color;
       ctx.fillRect(-r, -r * 0.55, r * 2, r * 1.1);
       ctx.restore();
     } else {
       ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, 6.2832);
-      ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
     }
   }
   ctx.globalAlpha = 1;
@@ -1352,12 +1207,9 @@ function drawParticles() {
 
 /* ── floating text ─────────────────────────────────────────── */
 const pops = [];
-function addPop(text, tx, ty, color, big) {
-  pops.push({
-    text, x: (tx + 0.5) * TILE, y: (ty + 0.4) * TILE,
-    born: performance.now(), color: color || COL.gold, big: !!big,
-  });
-  if (pops.length > 24) pops.shift();
+function addPop(text, wx, wy, color, big) {
+  pops.push({ text, x: wx, y: wy, born: performance.now(), color: color || COL.gold, big: !!big });
+  if (pops.length > 22) pops.shift();
 }
 
 function drawPops(now) {
@@ -1365,319 +1217,435 @@ function drawPops(now) {
   ctx.lineJoin = 'round';
   for (let i = pops.length - 1; i >= 0; i--) {
     const p = pops[i];
-    const life = p.big ? 1600 : 1100;
+    const life = p.big ? 1500 : 1000;
     const t = (now - p.born) / life;
     if (t >= 1) { pops.splice(i, 1); continue; }
-    // Overshoot then settle, so cash feels like it lands.
     const scale = t < 0.18 ? 0.6 + (t / 0.18) * 0.55 : 1.15 - Math.min(1, (t - 0.18) / 0.2) * 0.15;
-    const size = (p.big ? 28 : 16) * Math.max(0.85, Math.min(1.5, Cam.zoom)) * scale;
+    const size = (p.big ? 26 : 15) * Math.max(0.9, Cam.zoom) * scale;
     ctx.globalAlpha = t > 0.6 ? 1 - (t - 0.6) / 0.4 : 1;
     ctx.font = `900 ${Math.round(size)}px ${FONT}`;
-    const sx = worldToScreenX(p.x), sy = worldToScreenY(p.y) - t * (p.big ? 72 : 44);
+    const px = sx(p.x), py = sy(p.y) - t * (p.big ? 62 : 40);
     ctx.lineWidth = size * 0.3;
     ctx.strokeStyle = '#fff';
-    ctx.strokeText(p.text, sx, sy);
+    ctx.strokeText(p.text, px, py);
     ctx.fillStyle = p.color;
-    ctx.fillText(p.text, sx, sy);
+    ctx.fillText(p.text, px, py);
   }
   ctx.globalAlpha = 1;
   ctx.textAlign = 'start';
 }
 
-const FONT = 'ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
-
 /* ── main draw ─────────────────────────────────────────────── */
-function draw(now, ghost) {
-  const s = Cam.zoom * TILE;
+function draw(now) {
+  HIT.length = 0;
 
   ctx.fillStyle = COL.outside;
   ctx.fillRect(0, 0, VW, VH);
 
-  const x0 = Math.max(0, Math.floor(screenToWorldX(0) / TILE) - 1);
-  const y0 = Math.max(0, Math.floor(screenToWorldY(0) / TILE) - 1);
-  const x1 = Math.min(MAP_W - 1, Math.floor(screenToWorldX(VW) / TILE) + 1);
-  const y1 = Math.min(MAP_H - 1, Math.floor(screenToWorldY(VH) / TILE) + 1);
+  drawFloor(now);
+  drawDock(now);
 
-  drawGround(x0, y0, x1, y1, s, now);
-  drawZoneEdges(s, now);
+  for (const t of World.trucks) drawTruck(t);
 
-  for (const b of World.buildings) {
-    if (!isBelt(b) || cull(b, x0, y0, x1, y1)) continue;
-    drawBelt(b, s, now);
-  }
-  for (const b of World.buildings) {
-    if (isBelt(b) || cull(b, x0, y0, x1, y1)) continue;
-    if (b.type === 'miner') drawMiner(b, s, now);
-    else if (b.type === 'box') drawBox(b, s, now);
-    else drawProcessor(b, s, now);
-  }
-  for (const b of World.buildings) {
-    if (!isBelt(b) || !b.items.length || cull(b, x0, y0, x1, y1)) continue;
-    drawBeltItems(b, s);
+  // Pads first, then stations, so bubbles never sit under a neighbour.
+  for (let i = 0; i < PADS.length; i++) if (!World.stations[i]) drawEmptyPad(i, now);
+  for (let i = 0; i < PADS.length; i++) if (World.stations[i]) drawStation(World.stations[i], now);
+
+  for (const w of World.workers) drawWorker(w, now);
+
+  drawCash(now);
+  for (let i = 0; i < PADS.length; i++) {
+    if (World.stations[i]) drawUpgradeBubble(World.stations[i], now);
+    else if (padUnlocked(i)) drawBuildBubble(i, now);
   }
 
   drawParticles();
-  if (ghost) drawGhost(ghost, s, now);
   drawPops(now);
 }
 
-const cull = (b, x0, y0, x1, y1) => b.x < x0 - 1 || b.x > x1 + 1 || b.y < y0 - 1 || b.y > y1 + 1;
-
-function drawGround(x0, y0, x1, y1, s, now) {
-  for (let y = y0; y <= y1; y++) {
-    for (let x = x0; x <= x1; x++) {
-      const px = worldToScreenX(x * TILE);
-      const py = worldToScreenY(y * TILE);
-      const checker = (x + y) & 1;
-      const locked = zoneOf(x, y) > World.zone;
-      const o = World.ore[idx(x, y)];
-
-      if (locked) {
-        ctx.fillStyle = checker ? COL.lockA : COL.lockB;
-        ctx.fillRect(px, py, s + 1, s + 1);
-        continue;
-      }
-
-      if (o) {
-        const B = BASES[World.oreBase[idx(x, y)]];
-        ctx.fillStyle = B.ground;
-        ctx.fillRect(px, py, s + 1, s + 1);
-        if (checker) {
-          ctx.fillStyle = 'rgba(0,0,0,.05)';
-          ctx.fillRect(px, py, s + 1, s + 1);
-        }
-        if (s > 15) drawRocks(px, py, s, o, B, x, y, now);
-      } else {
-        ctx.fillStyle = checker ? COL.floorA : COL.floorB;
-        ctx.fillRect(px, py, s + 1, s + 1);
-      }
-    }
-  }
-
-  if (s > 26) {
-    ctx.strokeStyle = COL.grid;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = x0; x <= x1 + 1; x++) {
-      const px = Math.round(worldToScreenX(x * TILE)) + 0.5;
-      ctx.moveTo(px, worldToScreenY(y0 * TILE));
-      ctx.lineTo(px, worldToScreenY((y1 + 1) * TILE));
-    }
-    for (let y = y0; y <= y1 + 1; y++) {
-      const py = Math.round(worldToScreenY(y * TILE)) + 0.5;
-      ctx.moveTo(worldToScreenX(x0 * TILE), py);
-      ctx.lineTo(worldToScreenX((x1 + 1) * TILE), py);
-    }
-    ctx.stroke();
-  }
-}
-
-/* An irregular hexagon — perfect circles read as bubbles, not rock. */
-function rockPath(cx, cy, r, sx, sy) {
-  ctx.beginPath();
-  for (let k = 0; k < 6; k++) {
-    const a = (k / 6) * 6.2832 + hash2(sx, sy + k, 5) * 0.35;
-    const rad = r * (0.74 + hash2(sx + k, sy, 31) * 0.46);
-    const x = cx + Math.cos(a) * rad, y = cy + Math.sin(a) * rad;
-    if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-  }
-  ctx.closePath();
-}
-
-/* Chunky boulders sitting on the deposit — richer tiles get more of them. */
-function drawRocks(px, py, s, rich, B, x, y, now) {
-  const n = rich;                      // 1 boulder on thin ore, 3 on the richest
-  ctx.lineWidth = Math.max(1, s * 0.04);
-  ctx.strokeStyle = B.line;
-  ctx.lineJoin = 'round';
-  for (let i = 0; i < n; i++) {
-    const hx = 0.22 + hash2(x * 5 + i, y * 5, 99) * 0.56;
-    const hy = 0.22 + hash2(x * 5, y * 5 + i, 77) * 0.56;
-    const r  = s * (0.085 + hash2(x + i, y, 13) * 0.055);
-    const cx = px + hx * s, cy = py + hy * s;
-    const sx = x * 7 + i, sy = y * 7 + i;
-
-    ctx.fillStyle = COL.shadow;
-    rockPath(cx + r * 0.14, cy + r * 0.28, r, sx, sy);
-    ctx.fill();
-
-    ctx.fillStyle = B.rock;
-    rockPath(cx, cy, r, sx, sy);
-    ctx.fill();
-    ctx.stroke();
-
-    // A flat facet catching the light, rather than a round gloss dot.
-    ctx.fillStyle = 'rgba(255,255,255,.45)';
-    ctx.beginPath();
-    ctx.moveTo(cx - r * 0.52, cy - r * 0.2);
-    ctx.lineTo(cx - r * 0.1, cy - r * 0.62);
-    ctx.lineTo(cx + r * 0.3, cy - r * 0.24);
-    ctx.lineTo(cx - r * 0.2, cy - r * 0.02);
-    ctx.closePath();
-    ctx.fill();
-  }
-  // A gentle twinkle marks the richest tiles without being noisy.
-  if (rich === 3 && s > 24) {
-    const tw = 0.5 + 0.5 * Math.sin(now * 0.003 + x * 1.3 + y * 0.7);
-    ctx.globalAlpha = tw * 0.5;
-    ctx.fillStyle = '#fff';
-    const cx = px + s * 0.72, cy = py + s * 0.26, r = s * 0.055;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - r * 2);
-    ctx.quadraticCurveTo(cx, cy, cx + r * 2, cy);
-    ctx.quadraticCurveTo(cx, cy, cx, cy + r * 2);
-    ctx.quadraticCurveTo(cx, cy, cx - r * 2, cy);
-    ctx.quadraticCurveTo(cx, cy, cx, cy - r * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-  }
-}
-
-/* Dashed ring around the next zone to buy, with its price on a tag. */
-function drawZoneEdges(s, now) {
-  for (let z = 0; z < ZONES.length - 1; z++) {
-    const next = z + 1;
-    if (next < World.zone + 1) continue;
-    const isFrontier = next === World.zone + 1;
-    const r = ZONES[z].radius;
-    const x = worldToScreenX((CENTER.x - r) * TILE);
-    const y = worldToScreenY((CENTER.y - r) * TILE);
-    const w = r * 2 * TILE * Cam.zoom;
-
-    ctx.save();
-    ctx.strokeStyle = isFrontier ? COL.gold : 'rgba(120,104,78,.45)';
-    ctx.lineWidth = isFrontier ? 5 : 2.5;
-    ctx.lineCap = 'round';
-    ctx.setLineDash([16, 13]);
-    ctx.lineDashOffset = isFrontier ? -now * 0.022 : 0;
-    ctx.strokeRect(x, y, w, w);
-    ctx.restore();
-
-    if (isFrontier && s > 12) {
-      const zn = ZONES[next];
-      const label = `🔒 ${BASES[zn.base].zone}  ${money(zn.cost)}  ·  Lv ${zn.level}`;
-      const fs = Math.round(13 * Math.max(1, Cam.zoom));
-      ctx.font = `900 ${fs}px ${FONT}`;
-      ctx.textAlign = 'center';
-      const tx = x + w / 2, ty = y - 12 * Cam.zoom;
-      const pad = 13 * Cam.zoom;
-      const tw = ctx.measureText(label).width;
-      const h = 26 * Cam.zoom;
-
-      ctx.fillStyle = COL.shadow;
-      rr(tx - tw / 2 - pad, ty - h * 0.62 + 4, tw + pad * 2, h, h / 2); ctx.fill();
-      ctx.fillStyle = '#fffaf0';
-      rr(tx - tw / 2 - pad, ty - h * 0.62, tw + pad * 2, h, h / 2); ctx.fill();
-      ctx.strokeStyle = COL.gold;
-      ctx.lineWidth = 3;
-      rr(tx - tw / 2 - pad, ty - h * 0.62, tw + pad * 2, h, h / 2); ctx.stroke();
-      ctx.fillStyle = COL.ink;
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label, tx, ty + h * 0.13);
-      ctx.textBaseline = 'alphabetic';
-      ctx.textAlign = 'start';
-    }
-  }
-}
-
-/* ── belts ─────────────────────────────────────────────────── */
-function drawBelt(b, s, now) {
-  const px = worldToScreenX(b.x * TILE);
-  const py = worldToScreenY(b.y * TILE);
-  const fast = b.type === 'fastbelt';
-  const horiz = b.dir === 0 || b.dir === 2;
-  const inset = s * 0.06;
+function drawFloor(now) {
+  const x = sx(0), y = sy(0), w = ss(FLOOR_W), h = ss(FLOOR_H);
 
   ctx.fillStyle = COL.shadow;
-  ctx.fillRect(px, py + inset * 1.4, s + 1, s + 1);
+  rr(x, y + 8, w, h, ss(0.35)); ctx.fill();
+  ctx.fillStyle = COL.floorA;
+  rr(x, y, w, h, ss(0.35)); ctx.fill();
 
-  const g = ctx.createLinearGradient(0, py, 0, py + s);
-  g.addColorStop(0, fast ? '#8fd8ef' : COL.beltTop);
-  g.addColorStop(1, fast ? '#4aa9c8' : COL.beltBot);
-  ctx.fillStyle = g;
-  ctx.fillRect(px, py, s + 1, s + 1);
-
-  // Rails along the sides of travel.
-  ctx.fillStyle = fast ? '#2b7f9c' : COL.beltLine;
-  if (horiz) {
-    ctx.fillRect(px, py, s + 1, s * 0.1);
-    ctx.fillRect(px, py + s * 0.9, s + 1, s * 0.1);
-  } else {
-    ctx.fillRect(px, py, s * 0.1, s + 1);
-    ctx.fillRect(px + s * 0.9, py, s * 0.1, s + 1);
-  }
-
-  if (s < 17) return;
-
-  const d = DIRS[b.dir];
-  const speed = TYPES[b.type].speed * upEffect('motor');
-  const scroll = (now * speed * 0.0006) % 1;
-  ctx.strokeStyle = COL.chev;
-  ctx.lineWidth = Math.max(1.5, s * 0.085);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (let k = 0; k < 2; k++) {
-    const t = (scroll + k * 0.5) % 1;
-    const cx = px + s * 0.5 + d.x * (t - 0.5) * s;
-    const cy = py + s * 0.5 + d.y * (t - 0.5) * s;
-    const w  = s * 0.16;
-    ctx.globalAlpha = 0.4 + 0.5 * Math.sin(t * Math.PI);
-    ctx.beginPath();
-    if (horiz) {
-      ctx.moveTo(cx - d.x * w, cy - w);
-      ctx.lineTo(cx + d.x * w, cy);
-      ctx.lineTo(cx - d.x * w, cy + w);
-    } else {
-      ctx.moveTo(cx - w, cy - d.y * w);
-      ctx.lineTo(cx,     cy + d.y * w);
-      ctx.lineTo(cx + w, cy - d.y * w);
+  ctx.save();
+  rr(x, y, w, h, ss(0.35)); ctx.clip();
+  const t = ss(1);
+  ctx.fillStyle = COL.floorB;
+  for (let gy = 0; gy < FLOOR_H + 1; gy++) {
+    for (let gx = 0; gx < FLOOR_W + 1; gx++) {
+      if ((gx + gy) & 1) ctx.fillRect(x + gx * t, y + gy * t, t + 1, t + 1);
     }
-    ctx.stroke();
   }
+  ctx.restore();
+
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = Math.max(3, ss(0.07));
+  rr(x, y, w, h, ss(0.35)); ctx.stroke();
+  void now;
+}
+
+/* ── dock ──────────────────────────────────────────────────── */
+function drawDock(now) {
+  const x = sx(DOCK.x), y = sy(DOCK.y), w = ss(DOCK.w), h = ss(DOCK.h);
+
+  ctx.fillStyle = COL.shadow;
+  rr(x, y + ss(0.1), w, h, ss(0.22)); ctx.fill();
+
+  const g = ctx.createLinearGradient(0, y, 0, y + h);
+  g.addColorStop(0, COL.dock);
+  g.addColorStop(1, COL.dockDark);
+  ctx.fillStyle = g;
+  rr(x, y, w, h, ss(0.22)); ctx.fill();
+  ctx.strokeStyle = '#4d5866';
+  ctx.lineWidth = Math.max(2, ss(0.06));
+  rr(x, y, w, h, ss(0.22)); ctx.stroke();
+
+  // Hazard stripes across the loading edge.
+  ctx.save();
+  rr(x, y, w, h, ss(0.22)); ctx.clip();
+  ctx.fillStyle = COL.gold;
+  const sw = ss(0.26);
+  for (let i = -2; i < w / sw + 2; i++) {
+    ctx.beginPath();
+    ctx.moveTo(x + i * sw * 2, y + h);
+    ctx.lineTo(x + i * sw * 2 + sw, y + h);
+    ctx.lineTo(x + i * sw * 2 + sw - ss(0.3), y + h - ss(0.3));
+    ctx.lineTo(x + i * sw * 2 - ss(0.3), y + h - ss(0.3));
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+
+  // Crates already waiting to be loaded.
+  const total = dockTotal();
+  if (total > 0) {
+    let n = Math.min(8, Math.ceil(total / 2));
+    let best = 0;
+    for (let p = PRODUCTS.length - 1; p >= 0; p--) if (World.dock.store[p]) { best = p; break; }
+    const cw = ss(0.42);
+    for (let i = 0; i < n; i++) {
+      const cx = x + ss(0.3) + (i % 4) * cw * 1.25;
+      const cy = y + ss(0.52) + Math.floor(i / 4) * cw * 1.2;
+      drawProduct(cx + cw / 2, cy + cw / 2, cw * 0.55, best);
+    }
+  }
+
+  // Label rides the top edge so cash piles never land on top of it.
+  ctx.font = `900 ${Math.round(11 * Math.max(1, Cam.zoom))}px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(255,255,255,.8)';
+  ctx.fillText('LOADING DOCK', x + w / 2, y + ss(0.32));
+  ctx.textAlign = 'start';
+  void now;
+}
+
+function drawTruck(t) {
+  const w = ss(2.0), h = ss(1.5);
+  const x = sx(t.x) - w / 2, y = sy(t.y) - h / 2;
+
+  ctx.fillStyle = COL.shadow;
+  rr(x, y + ss(0.12), w, h, ss(0.2)); ctx.fill();
+
+  ctx.fillStyle = '#e8e2d6';                        // trailer
+  rr(x, y, w * 0.66, h, ss(0.18)); ctx.fill();
+  ctx.strokeStyle = '#9aa0a8'; ctx.lineWidth = Math.max(2, ss(0.05));
+  rr(x, y, w * 0.66, h, ss(0.18)); ctx.stroke();
+
+  ctx.fillStyle = COL.coral;                        // cab
+  rr(x + w * 0.64, y + h * 0.08, w * 0.36, h * 0.84, ss(0.18)); ctx.fill();
+  ctx.strokeStyle = '#c2452f';
+  rr(x + w * 0.64, y + h * 0.08, w * 0.36, h * 0.84, ss(0.18)); ctx.stroke();
+  ctx.fillStyle = '#bfe6f5';
+  rr(x + w * 0.72, y + h * 0.2, w * 0.2, h * 0.3, ss(0.08)); ctx.fill();
+
+  // Load meter so you can see the truck filling up.
+  const pct = Math.min(1, t.load / t.cap);
+  const bw = w * 0.54, bh = ss(0.16);
+  const bx = x + w * 0.06, by = y + h - bh - ss(0.12);
+  ctx.fillStyle = 'rgba(0,0,0,.18)';
+  rr(bx, by, bw, bh, bh / 2); ctx.fill();
+  ctx.fillStyle = COL.mint;
+  if (pct > 0) { rr(bx, by, Math.max(bh, bw * pct), bh, bh / 2); ctx.fill(); }
+}
+
+/* ── pads and stations ─────────────────────────────────────── */
+function drawEmptyPad(i, now) {
+  const p = PADS[i];
+  const x = sx(p.x), y = sy(p.y), s = ss(ST_SIZE);
+  const open = padUnlocked(i);
+
+  ctx.save();
+  ctx.setLineDash([ss(0.22), ss(0.16)]);
+  ctx.strokeStyle = open ? COL.goldDark : COL.padLine;
+  ctx.lineWidth = Math.max(2, ss(0.06));
+  ctx.globalAlpha = open ? 0.9 : 0.55;
+  rr(x, y, s, s, ss(0.3)); ctx.stroke();
+  ctx.restore();
+
+  ctx.globalAlpha = open ? 0.5 : 0.3;
+  ctx.fillStyle = COL.pad;
+  rr(x, y, s, s, ss(0.3)); ctx.fill();
   ctx.globalAlpha = 1;
+
+  ctx.font = `${Math.round(s * 0.3)}px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.globalAlpha = open ? 0.85 : 0.4;
+  ctx.fillText(open ? STATIONS[p.type].icon : '🔒', x + s / 2, y + s * 0.52);
+  ctx.globalAlpha = 1;
+
+  if (!open) {
+    ctx.font = `900 ${Math.round(11 * Math.max(1, Cam.zoom))}px ${FONT}`;
+    ctx.fillStyle = COL.ink;
+    ctx.globalAlpha = 0.6;
+    ctx.fillText(`LEVEL ${p.level}`, x + s / 2, y + s * 0.78);
+    ctx.globalAlpha = 1;
+  }
+  ctx.textAlign = 'start';
+  void now;
+}
+
+function drawStation(st, now) {
+  const p = PADS[st.pad];
+  const x = sx(p.x), y = sy(p.y), s = ss(ST_SIZE);
+  const skin = STATIONS[st.type].skin;
+  const m = s * 0.04;
+
+  ctx.fillStyle = COL.shadow;
+  rr(x + m, y + m + s * 0.07, s - m * 2, s - m * 2, s * 0.24); ctx.fill();
+
+  const g = ctx.createLinearGradient(0, y, 0, y + s);
+  g.addColorStop(0, skin[0]);
+  g.addColorStop(1, skin[1]);
+  ctx.fillStyle = g;
+  rr(x + m, y + m, s - m * 2, s - m * 2, s * 0.24); ctx.fill();
+  ctx.strokeStyle = skin[2];
+  ctx.lineWidth = Math.max(2, s * 0.045);
+  rr(x + m, y + m, s - m * 2, s - m * 2, s * 0.24); ctx.stroke();
+
+  ctx.fillStyle = 'rgba(255,255,255,.32)';
+  rr(x + s * 0.16, y + s * 0.1, s * 0.68, s * 0.18, s * 0.09); ctx.fill();
+
+  // Icon, nudged by a working bob so the floor feels alive.
+  const bob = st.working ? Math.sin(now * 0.008 + st.pad) * s * 0.03 : 0;
+  ctx.font = `${Math.round(s * 0.34)}px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(STATIONS[st.type].icon, x + s / 2, y + s * 0.46 + bob);
+
+  // Progress ring under the icon.
+  const t = st.working ? (st.timer / stationTime(st.type, st.level)) : 0;
+  const bw = s * 0.62, bh = s * 0.1;
+  const bx = x + (s - bw) / 2, by = y + s * 0.63;
+  ctx.fillStyle = 'rgba(0,0,0,.22)';
+  rr(bx, by, bw, bh, bh / 2); ctx.fill();
+  if (t > 0) {
+    ctx.fillStyle = COL.mint;
+    rr(bx, by, Math.max(bh, bw * Math.min(1, t)), bh, bh / 2); ctx.fill();
+  }
+
+  // Output tray: what is waiting to be picked up.
+  const cap = stationCap(st.level);
+  const pw = s * 0.1, gap = s * 0.035;
+  const total = cap * pw + (cap - 1) * gap;
+  let px2 = x + (s - total) / 2;
+  for (let i = 0; i < cap; i++) {
+    ctx.fillStyle = i < st.out ? PRODUCTS[st.type].color : 'rgba(0,0,0,.16)';
+    rr(px2, y + s * 0.79, pw, s * 0.075, s * 0.03); ctx.fill();
+    px2 += pw + gap;
+  }
+
+  // Input badge for anything that consumes a part.
+  if (st.type > 0) {
+    const r = s * 0.13;
+    const ix = x + s * 0.17, iy = y + s * 0.2;
+    ctx.fillStyle = st.in > 0 ? '#fff' : 'rgba(255,255,255,.45)';
+    ctx.beginPath(); ctx.arc(ix, iy, r, 0, 6.2832); ctx.fill();
+    ctx.strokeStyle = skin[2]; ctx.lineWidth = Math.max(1.2, s * 0.028); ctx.stroke();
+    ctx.fillStyle = st.in > 0 ? COL.ink : '#b9ab93';
+    ctx.font = `900 ${Math.round(s * 0.16)}px ${FONT}`;
+    ctx.fillText(String(st.in), ix, iy + s * 0.005);
+  }
+
+  // Level chip.
+  ctx.fillStyle = COL.cream;
+  const lw = s * 0.34, lh = s * 0.19;
+  rr(x + s - lw - s * 0.11, y + s * 0.1, lw, lh, lh / 2); ctx.fill();
+  ctx.strokeStyle = skin[2]; ctx.lineWidth = Math.max(1.2, s * 0.025);
+  rr(x + s - lw - s * 0.11, y + s * 0.1, lw, lh, lh / 2); ctx.stroke();
+  ctx.fillStyle = COL.ink;
+  ctx.font = `900 ${Math.round(s * 0.13)}px ${FONT}`;
+  ctx.fillText('Lv ' + st.level, x + s - lw / 2 - s * 0.11, y + s * 0.2);
+
+  ctx.textAlign = 'start';
+  ctx.textBaseline = 'alphabetic';
+}
+
+/* ── bubbles (the main thing you tap) ──────────────────────── */
+/* `cy` is the bubble's centre. Bubbles sit on their own station's bottom
+   edge, inside the gap between rows, so they never reach into a neighbour. */
+function bubble(cx, cy, label, sub, affordable, kind, ref, accent) {
+  const h = Math.max(30, ss(0.62));
+  ctx.font = `900 ${Math.round(h * 0.42)}px ${FONT}`;
+  const tw = ctx.measureText(label).width;
+  const w = Math.max(h * 2.1, tw + h * 1.15);
+  const x = cx - w / 2, y = cy - h / 2;
+
+  ctx.fillStyle = COL.shadow;
+  rr(x, y + 4, w, h, h / 2); ctx.fill();
+  ctx.fillStyle = affordable ? (accent || COL.mint) : '#cbbfa8';
+  rr(x, y, w, h, h / 2); ctx.fill();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = Math.max(2, h * 0.08);
+  rr(x, y, w, h, h / 2); ctx.stroke();
+
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, cx, y + h * (sub ? 0.42 : 0.52));
+  if (sub) {
+    ctx.font = `900 ${Math.round(h * 0.26)}px ${FONT}`;
+    ctx.globalAlpha = 0.85;
+    ctx.fillText(sub, cx, y + h * 0.76);
+    ctx.globalAlpha = 1;
+  }
+  ctx.textAlign = 'start';
+  ctx.textBaseline = 'alphabetic';
+
+  // Generous tap target — fingers are bigger than the art.
+  HIT.push({ kind, ref, x: x - 6, y: y - 6, w: w + 12, h: h + 12, affordable });
+}
+
+function drawUpgradeBubble(st, now) {
+  const p = PADS[st.pad];
+  const cost = stationCost(st.type, st.level);
+  const can = World.money >= cost;
+  const lift = can ? Math.sin(now * 0.005 + st.pad) * 2 : 0;
+  bubble(sx(p.x + ST_SIZE / 2), sy(p.y + ST_SIZE) + lift, money(cost), 'UPGRADE', can, 'upgrade', st.pad);
+}
+
+function drawBuildBubble(i, now) {
+  const p = PADS[i];
+  const can = World.money >= p.cost;
+  const lift = can ? Math.sin(now * 0.005 + i) * 2 : 0;
+  bubble(sx(p.x + ST_SIZE / 2), sy(p.y + ST_SIZE) + lift,
+    money(p.cost), 'BUILD ' + STATIONS[p.type].name.toUpperCase(), can, 'build', i, COL.gold);
+}
+
+/* ── cash piles ────────────────────────────────────────────── */
+function drawCash(now) {
+  for (let i = 0; i < World.cash.length; i++) {
+    const c = World.cash[i];
+    const r = ss(0.34) * (0.6 + 0.4 * c.pop);
+    const bobY = Math.sin(now * 0.005 + i) * 3;
+    const x = sx(c.x), y = sy(c.y) + bobY;
+
+    ctx.fillStyle = COL.shadow;
+    ctx.beginPath(); ctx.ellipse(x, y + r * 0.9, r * 0.85, r * 0.32, 0, 0, 6.2832); ctx.fill();
+
+    // A little stack of notes with a coin on top.
+    ctx.fillStyle = '#6fcf97';
+    rr(x - r * 0.9, y - r * 0.15, r * 1.8, r * 0.75, r * 0.2); ctx.fill();
+    ctx.strokeStyle = '#3f9e6b'; ctx.lineWidth = Math.max(1.5, r * 0.14);
+    rr(x - r * 0.9, y - r * 0.15, r * 1.8, r * 0.75, r * 0.2); ctx.stroke();
+
+    ctx.fillStyle = COL.gold;
+    ctx.beginPath(); ctx.arc(x, y - r * 0.35, r * 0.55, 0, 6.2832); ctx.fill();
+    ctx.strokeStyle = COL.goldDark; ctx.lineWidth = Math.max(1.5, r * 0.14);
+    ctx.stroke();
+    ctx.fillStyle = '#8a6208';
+    ctx.font = `900 ${Math.round(r * 0.6)}px ${FONT}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('$', x, y - r * 0.33);
+    ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+
+    const pad = ss(0.28);
+    HIT.push({ kind: 'cash', ref: i, x: x - r - pad, y: y - r - pad, w: (r + pad) * 2, h: (r + pad) * 2, affordable: true });
+  }
+}
+
+/* ── workers ───────────────────────────────────────────────── */
+function drawWorker(w, now) {
+  const x = sx(w.x), y = sy(w.y);
+  const s = ss(0.78);
+  const moving = w.job !== null;
+  const bob = moving ? Math.abs(Math.sin(w.bob)) * s * 0.09 : Math.sin(now * 0.003) * s * 0.03;
+
+  ctx.fillStyle = COL.shadow;
+  ctx.beginPath(); ctx.ellipse(x, y + s * 0.42, s * 0.36, s * 0.14, 0, 0, 6.2832); ctx.fill();
+
+  // Legs
+  ctx.strokeStyle = '#3f4a5c';
+  ctx.lineWidth = Math.max(2, s * 0.13);
+  ctx.lineCap = 'round';
+  const swing = moving ? Math.sin(w.bob) * s * 0.16 : 0;
+  ctx.beginPath();
+  ctx.moveTo(x - s * 0.12, y + s * 0.16 - bob);
+  ctx.lineTo(x - s * 0.12 + swing, y + s * 0.38);
+  ctx.moveTo(x + s * 0.12, y + s * 0.16 - bob);
+  ctx.lineTo(x + s * 0.12 - swing, y + s * 0.38);
+  ctx.stroke();
+
+  // Body
+  ctx.fillStyle = '#4a8fd6';
+  rr(x - s * 0.28, y - s * 0.18 - bob, s * 0.56, s * 0.42, s * 0.16); ctx.fill();
+  ctx.strokeStyle = '#2e639c'; ctx.lineWidth = Math.max(1.5, s * 0.07);
+  rr(x - s * 0.28, y - s * 0.18 - bob, s * 0.56, s * 0.42, s * 0.16); ctx.stroke();
+
+  // Head + hard hat
+  const hy = y - s * 0.42 - bob;
+  ctx.fillStyle = '#ffd9b0';
+  ctx.beginPath(); ctx.arc(x, hy, s * 0.24, 0, 6.2832); ctx.fill();
+  ctx.strokeStyle = '#d9a878'; ctx.lineWidth = Math.max(1.4, s * 0.06); ctx.stroke();
+  ctx.fillStyle = COL.gold;
+  ctx.beginPath();
+  ctx.arc(x, hy - s * 0.03, s * 0.26, Math.PI, 0);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = COL.gold;
+  rr(x - s * 0.32, hy - s * 0.06, s * 0.64, s * 0.1, s * 0.05); ctx.fill();
+  ctx.strokeStyle = COL.goldDark; ctx.lineWidth = Math.max(1.2, s * 0.05);
+  ctx.beginPath();
+  ctx.arc(x, hy - s * 0.03, s * 0.26, Math.PI, 0);
+  ctx.stroke();
+
+  // Eyes look the way they walk.
+  ctx.fillStyle = '#3a3226';
+  ctx.beginPath(); ctx.arc(x + w.face * s * 0.07 - s * 0.05, hy + s * 0.06, s * 0.035, 0, 6.2832); ctx.fill();
+  ctx.beginPath(); ctx.arc(x + w.face * s * 0.07 + s * 0.06, hy + s * 0.06, s * 0.035, 0, 6.2832); ctx.fill();
+
+  if (w.carry >= 0) drawProduct(x, y - s * 0.85 - bob, s * 0.26, w.carry);
   ctx.lineCap = 'butt';
 }
 
-function drawBeltItems(b, s) {
-  const d = DIRS[b.dir];
-  for (const it of b.items) {
-    const cx = worldToScreenX((b.x + 0.5 + d.x * (it.pos - 0.5)) * TILE);
-    const cy = worldToScreenY((b.y + 0.5 + d.y * (it.pos - 0.5)) * TILE);
-    drawItem(cx, cy, s * 0.19, it.res);
-  }
-}
-
-/* Each stage has its own silhouette so a belt is readable at a glance. */
-function drawItem(cx, cy, r, res) {
-  const B = BASES[itemBase(res)];
-  const stage = itemStage(res);
-
+/* ── products ──────────────────────────────────────────────── */
+function drawProduct(cx, cy, r, id) {
+  const P = PRODUCTS[id];
   ctx.fillStyle = COL.shadow;
-  ctx.beginPath();
-  ctx.ellipse(cx, cy + r * 0.85, r * 0.95, r * 0.4, 0, 0, 6.2832);
-  ctx.fill();
+  ctx.beginPath(); ctx.ellipse(cx, cy + r * 0.9, r * 0.9, r * 0.35, 0, 0, 6.2832); ctx.fill();
 
-  ctx.fillStyle = B.color;
-  ctx.strokeStyle = B.line;
-  ctx.lineWidth = Math.max(1.2, r * 0.24);
+  ctx.fillStyle = P.color;
+  ctx.strokeStyle = P.line;
+  ctx.lineWidth = Math.max(1.2, r * 0.26);
   ctx.lineJoin = 'round';
 
-  if (stage === 0) {
+  if (id === 0) {
     ctx.beginPath();
-    ctx.moveTo(cx - r, cy - r * 0.42);
+    ctx.moveTo(cx - r, cy - r * 0.4);
     ctx.lineTo(cx - r * 0.25, cy - r);
     ctx.lineTo(cx + r * 0.95, cy - r * 0.3);
     ctx.lineTo(cx + r * 0.6, cy + r * 0.85);
     ctx.lineTo(cx - r * 0.7, cy + r * 0.7);
     ctx.closePath();
-  } else if (stage === 1) {
+  } else if (id === 1) {
     ctx.beginPath();
     ctx.moveTo(cx - r, cy + r * 0.55);
     ctx.lineTo(cx - r * 0.62, cy - r * 0.55);
     ctx.lineTo(cx + r, cy - r * 0.55);
     ctx.lineTo(cx + r * 0.62, cy + r * 0.55);
     ctx.closePath();
-  } else if (stage === 2) {
+  } else if (id === 2) {
     rr(cx - r, cy - r * 0.5, r * 2, r, r * 0.3);
   } else {
     ctx.beginPath();
@@ -1687,285 +1655,28 @@ function drawItem(cx, cy, r, res) {
     }
     ctx.closePath();
   }
-  ctx.fill();
-  ctx.stroke();
+  ctx.fill(); ctx.stroke();
 
-  if (stage === 3) {
-    ctx.fillStyle = B.line;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r * 0.34, 0, 6.2832);
-    ctx.fill();
+  if (id === 3) {
+    ctx.fillStyle = P.line;
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.34, 0, 6.2832); ctx.fill();
     return;
   }
-  ctx.fillStyle = B.hi;
+  ctx.fillStyle = P.hi;
   ctx.globalAlpha = 0.9;
   rr(cx - r * 0.5, cy - r * 0.42, r * 0.7, r * 0.22, r * 0.11);
   ctx.fill();
   ctx.globalAlpha = 1;
 }
-
-/* ── machines ──────────────────────────────────────────────── */
-/* Fat rounded block with a drop shadow, thick outline and gloss. */
-function chunkBody(px, py, s, skin, glowColor) {
-  const m = s * 0.05;
-  const x = px + m, y = py + m, w = s - m * 2, h = s - m * 2;
-  const rad = s * 0.24;
-
-  ctx.fillStyle = COL.shadow;
-  rr(x + s * 0.02, y + s * 0.08, w, h, rad); ctx.fill();
-
-  if (glowColor) {
-    ctx.save();
-    ctx.shadowColor = glowColor;
-    ctx.shadowBlur = s * 0.4;
-    ctx.fillStyle = glowColor;
-    rr(x, y, w, h, rad); ctx.fill();
-    ctx.restore();
-  }
-
-  const g = ctx.createLinearGradient(0, y, 0, y + h);
-  g.addColorStop(0, skin[0]);
-  g.addColorStop(1, skin[1]);
-  ctx.fillStyle = g;
-  rr(x, y, w, h, rad); ctx.fill();
-
-  ctx.strokeStyle = skin[2];
-  ctx.lineWidth = Math.max(1.5, s * 0.055);
-  rr(x, y, w, h, rad); ctx.stroke();
-
-  ctx.fillStyle = 'rgba(255,255,255,.35)';
-  rr(x + w * 0.14, y + h * 0.09, w * 0.72, h * 0.2, rad * 0.5); ctx.fill();
-}
-
-function statusLamp(px, py, s, ok) {
-  const cx = px + s * 0.82, cy = py + s * 0.19, r = s * 0.075;
-  ctx.fillStyle = ok ? COL.mint : COL.coral;
-  ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.fill();
-  ctx.strokeStyle = '#fff';
-  ctx.lineWidth = Math.max(1, s * 0.03);
-  ctx.stroke();
-}
-
-function outputNub(b, px, py, s) {
-  const d = DIRS[b.dir];
-  const w = s * 0.34, t = s * 0.11;
-  ctx.fillStyle = COL.gold;
-  ctx.strokeStyle = COL.goldDark;
-  ctx.lineWidth = Math.max(1, s * 0.028);
-  if (d.x) rr(d.x > 0 ? px + s - t * 1.4 : px + t * 0.4, py + (s - w) / 2, t, w, t * 0.4);
-  else     rr(px + (s - w) / 2, d.y > 0 ? py + s - t * 1.4 : py + t * 0.4, w, t, t * 0.4);
-  ctx.fill(); ctx.stroke();
-}
-
-function bufferPips(px, py, s, n, max, color) {
-  const w = s * 0.115, gap = s * 0.035;
-  const total = max * w + (max - 1) * gap;
-  let x = px + (s - total) / 2;
-  for (let i = 0; i < max; i++) {
-    ctx.fillStyle = i < n ? color : 'rgba(0,0,0,.2)';
-    rr(x, py + s * 0.82, w, s * 0.07, s * 0.03); ctx.fill();
-    x += w + gap;
-  }
-}
-
-function drawMiner(b, s, now) {
-  const px = worldToScreenX(b.x * TILE);
-  const py = worldToScreenY(b.y * TILE);
-  const B = BASES[baseAt(b.x, b.y)];
-  chunkBody(px, py, s, SKIN.miner);
-
-  const cx = px + s / 2, cy = py + s * 0.52;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(b.stalled ? 0 : now * 0.005);
-  // White blades read against the steel body; the hub takes the material
-  // colour so you can tell what a miner is digging at a glance.
-  ctx.fillStyle = b.stalled ? '#ffd9d2' : '#ffffff';
-  ctx.strokeStyle = b.stalled ? '#a8442f' : SKIN.miner[2];
-  ctx.lineWidth = Math.max(1.2, s * 0.04);
-  ctx.lineJoin = 'round';
-  for (let i = 0; i < 3; i++) {
-    ctx.rotate(2.094);
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(s * 0.26, -s * 0.1);
-    ctx.lineTo(s * 0.26, s * 0.1);
-    ctx.closePath();
-    ctx.fill(); ctx.stroke();
-  }
-  ctx.restore();
-
-  ctx.fillStyle = b.stalled ? COL.coral : B.rock;
-  ctx.strokeStyle = b.stalled ? '#a8442f' : B.line;
-  ctx.lineWidth = Math.max(1.2, s * 0.04);
-  ctx.beginPath(); ctx.arc(cx, cy, s * 0.11, 0, 6.2832);
-  ctx.fill(); ctx.stroke();
-
-  outputNub(b, px, py, s);
-  if (s > 26) {
-    statusLamp(px, py, s, !b.stalled);
-    bufferPips(px, py, s, b.buffer, MINER_BUF, B.rock);
-  }
-}
-
-function drawProcessor(b, s, now) {
-  const px = worldToScreenX(b.x * TILE);
-  const py = worldToScreenY(b.y * TILE);
-  const skin = SKIN[b.type];
-  chunkBody(px, py, s, skin, b.working ? skin[0] : null);
-
-  const cx = px + s / 2, cy = py + s * 0.54;
-
-  if (b.type === 'smelter') {
-    const heat = b.working ? 0.6 + 0.4 * Math.abs(Math.sin(now * 0.007)) : 0.25;
-    ctx.fillStyle = '#5c2a10';
-    rr(px + s * 0.26, py + s * 0.44, s * 0.48, s * 0.28, s * 0.09); ctx.fill();
-    ctx.globalAlpha = heat;
-    ctx.fillStyle = '#ffd97a';
-    rr(px + s * 0.3, py + s * 0.48, s * 0.4, s * 0.2, s * 0.07); ctx.fill();
-    ctx.globalAlpha = 1;
-  } else if (b.type === 'press') {
-    const t = b.working ? (b.timer / procTime(b.type)) : 0;
-    const drop = Math.sin(t * Math.PI) * s * 0.14;
-    ctx.fillStyle = '#3b2f66';
-    rr(px + s * 0.24, py + s * 0.66, s * 0.52, s * 0.1, s * 0.04); ctx.fill();
-    ctx.fillStyle = '#e8e2ff';
-    ctx.strokeStyle = skin[2];
-    ctx.lineWidth = Math.max(1.2, s * 0.035);
-    rr(px + s * 0.29, py + s * 0.26 + drop, s * 0.42, s * 0.22, s * 0.06);
-    ctx.fill(); ctx.stroke();
-  } else {
-    for (let i = 0; i < 2; i++) {
-      ctx.save();
-      ctx.translate(cx + (i ? s * 0.14 : -s * 0.14), cy + (i ? s * 0.07 : -s * 0.07));
-      ctx.rotate((b.working ? now * 0.004 : 0) * (i ? -1 : 1));
-      ctx.fillStyle = i ? '#d7fff0' : '#a8f0d6';
-      ctx.strokeStyle = skin[2];
-      ctx.lineWidth = Math.max(1.2, s * 0.032);
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * 6.2832;
-        const rad = s * (k % 2 ? 0.09 : 0.15);
-        ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
-      }
-      ctx.closePath();
-      ctx.fill(); ctx.stroke();
-      ctx.restore();
-    }
-  }
-
-  outputNub(b, px, py, s);
-  if (s > 26) {
-    statusLamp(px, py, s, !b.stalled);
-    bufferPips(px, py, s, b.outCount, PROC_BUF,
-      b.outRes >= 0 ? BASES[itemBase(b.outRes)].rock : 'rgba(255,255,255,.45)');
-  }
-}
-
-function drawBox(b, s, now) {
-  const px = worldToScreenX(b.x * TILE);
-  const py = worldToScreenY(b.y * TILE);
-  chunkBody(px, py, s, SKIN.box);
-
-  const p = s * 0.17;
-  const cap = boxCap();
-  const inner = s - p * 2;
-
-  ctx.save();
-  rr(px + p, py + p, inner, inner, s * 0.1);
-  ctx.clip();
-  ctx.fillStyle = '#7a5228';
-  ctx.fillRect(px + p, py + p, inner, inner);
-
-  // Contents stack from the bottom, one band per material held.
-  let yb = py + p + inner;
-  for (let i = 15; i >= 0; i--) {
-    if (!b.store[i]) continue;
-    const band = inner * Math.min(1, b.store[i] / cap);
-    ctx.fillStyle = BASES[itemBase(i)].rock;
-    ctx.fillRect(px + p, yb - band, inner, band);
-    yb -= band;
-  }
-  ctx.restore();
-
-  ctx.strokeStyle = b.total >= cap ? COL.coral : SKIN.box[2];
-  ctx.lineWidth = Math.max(1.4, s * 0.045);
-  rr(px + p, py + p, inner, inner, s * 0.1); ctx.stroke();
-
-  if (b.total >= cap) {
-    ctx.globalAlpha = 0.3 + 0.3 * Math.sin(now * 0.008);
-    ctx.fillStyle = COL.coral;
-    rr(px + p, py + p, inner, inner, s * 0.1); ctx.fill();
-    ctx.globalAlpha = 1;
-  }
-
-  if (s > 26) {
-    const label = fmt(b.total);
-    ctx.font = `900 ${Math.round(s * 0.26)}px ${FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = s * 0.09;
-    ctx.strokeStyle = '#fff';
-    ctx.strokeText(label, px + s / 2, py + s / 2);
-    ctx.fillStyle = COL.ink;
-    ctx.fillText(label, px + s / 2, py + s / 2);
-    ctx.textAlign = 'start';
-    ctx.textBaseline = 'alphabetic';
-  }
-}
-
-/* ── ghost ─────────────────────────────────────────────────── */
-function drawGhost(g, s, now) {
-  const px = worldToScreenX(g.x * TILE);
-  const py = worldToScreenY(g.y * TILE);
-  const pulse = 0.55 + 0.2 * Math.sin(now * 0.006);
-  const m = s * 0.05;
-
-  ctx.globalAlpha = pulse;
-  ctx.fillStyle = g.ok ? 'rgba(62,207,160,.4)' : 'rgba(255,111,89,.38)';
-  rr(px + m, py + m, s - m * 2, s - m * 2, s * 0.24); ctx.fill();
-  ctx.strokeStyle = g.ok ? '#26a37b' : '#d8442e';
-  ctx.lineWidth = Math.max(2.5, s * 0.06);
-  rr(px + m, py + m, s - m * 2, s - m * 2, s * 0.24); ctx.stroke();
-  ctx.globalAlpha = 1;
-
-  if (g.tool === 'erase' || !g.ok || !TYPES[g.tool] || !TYPES[g.tool].rot) return;
-
-  const d = DIRS[g.dir];
-  const cx = px + s / 2, cy = py + s / 2, r = s * 0.28;
-  ctx.strokeStyle = '#fff';
-  ctx.lineWidth = Math.max(2.5, s * 0.08);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(cx - d.x * r, cy - d.y * r);
-  ctx.lineTo(cx + d.x * r, cy + d.y * r);
-  ctx.moveTo(cx + d.x * r, cy + d.y * r);
-  ctx.lineTo(cx + d.x * r * 0.35 - d.y * r * 0.42, cy + d.y * r * 0.35 + d.x * r * 0.42);
-  ctx.moveTo(cx + d.x * r, cy + d.y * r);
-  ctx.lineTo(cx + d.x * r * 0.35 + d.y * r * 0.42, cy + d.y * r * 0.35 - d.x * r * 0.42);
-  ctx.stroke();
-  ctx.lineCap = 'butt';
-}
 </script>
 <script>
 /* ── js/ui.js ── */
 /* ──────────────────────────────────────────────────────────
-   Factory Forge — HUD and shop panels
+   Factory Forge — HUD, shop and feedback
    ────────────────────────────────────────────────────────── */
 
 const el = id => document.getElementById(id);
-
-const UI = {
-  tool: 'hand',
-  dir: 0,
-  sound: true,
-  ghost: null,
-  sheet: null,          // open panel id, or null
-  tab: 'machines',
-};
+const UI = { sound: true, sheet: false, tab: 'upgrades' };
 
 /* ── audio ─────────────────────────────────────────────────── */
 let actx = null;
@@ -1989,12 +1700,11 @@ function unlockAudio() {
   if (actx) return;
   try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
 }
-function chime(notes, step = 70) {
+const chime = (notes, step = 65) =>
   notes.forEach((f, i) => setTimeout(() => beep(f, 0.12, 'sine', 0.07), i * step));
-}
 const buzz = ms => { if (navigator.vibrate) try { navigator.vibrate(ms); } catch (e) {} };
 
-/* ── toast ─────────────────────────────────────────────────── */
+/* ── toast + banner ────────────────────────────────────────── */
 let toastTimer = 0;
 function toast(msg, kind = '') {
   const t = el('toast');
@@ -2004,14 +1714,12 @@ function toast(msg, kind = '') {
   toastTimer = setTimeout(() => { t.className = ''; }, 1700);
 }
 
-/* ── banner (level-ups and unlocks) ────────────────────────── */
 let bannerTimer = 0;
 function banner(title, sub) {
   const b = el('banner');
   el('banner-title').textContent = title;
   el('banner-sub').textContent = sub || '';
-  b.classList.remove('hidden');
-  b.classList.remove('pop');
+  b.classList.remove('hidden', 'pop');
   void b.offsetWidth;
   b.classList.add('pop');
   clearTimeout(bannerTimer);
@@ -2030,14 +1738,10 @@ function updateHUD() {
       s.classList.remove('bump'); void s.offsetWidth; s.classList.add('bump');
     }
     lastMoney = m;
-    refreshAffordability();
   }
 
-  const stored = storedTotal();
-  const raw = storedValue();
-  el('stored').textContent = fmt(stored);
-  el('sell-value').textContent = money(raw * sellMult());
-  el('sell').disabled = stored === 0;
+  el('rate').textContent = money(World.rate) + '/s';
+  el('shipped').textContent = '📦 ' + fmt(World.shipped);
 
   if (World.level !== lastLevel) {
     el('level').textContent = World.level;
@@ -2047,218 +1751,113 @@ function updateHUD() {
   el('xpfill').style.width = Math.min(100, (World.xp / need) * 100) + '%';
   el('xptext').textContent = `${fmt(World.xp)} / ${fmt(need)} XP`;
 
-  el('rate').textContent = fmt(World.rate) + '/m';
-  el('badge-shop').classList.toggle('alert', hasAffordableUpgrade());
+  el('badge-shop').classList.toggle('alert', shopHasSomething());
+  el('btn-collect').classList.toggle('hidden', World.cash.length < 2 || World.autocollect);
 }
 
-/* Grey out build tools the player cannot currently afford or has not unlocked. */
-function refreshAffordability() {
-  for (const btn of document.querySelectorAll('.tool')) {
-    const t = btn.dataset.tool;
-    if (!TYPES[t]) continue;
-    const locked = !isUnlocked(t);
-    btn.classList.toggle('locked', locked);
-    btn.classList.toggle('broke', !locked && World.money < TYPES[t].cost);
-    const pr = btn.querySelector('.pr');
-    if (pr) pr.textContent = locked ? 'locked' : money(TYPES[t].cost);
+function shopHasSomething() {
+  for (const g of GLOBALS) {
+    const n = gLevel(g.id);
+    if (g.max !== undefined && n >= g.max) continue;
+    if (World.money >= globalCost(g, n)) return true;
   }
-}
-
-function hasAffordableUpgrade() {
-  for (const u of UPGRADES) if (World.money >= upgradeCost(u, upLevel(u.id))) return true;
-  for (const u of UNLOCKS) {
-    if (!World.unlocked[u.id] && World.level >= u.level && World.money >= u.cost) return true;
-  }
-  const z = ZONES[World.zone + 1];
-  if (z && World.level >= z.level && World.money >= z.cost) return true;
+  if (!World.autocollect && World.level >= AUTOCOLLECT_LEVEL && World.money >= AUTOCOLLECT_COST) return true;
   return pendingBlueprints() > 0;
 }
 
-/* ── build bar ─────────────────────────────────────────────── */
-function buildToolbar() {
-  const bar = el('buildbar');
-  const tools = [
-    { tool: 'hand', icon: '✋', name: 'Move', price: 'pan' },
-    { tool: 'miner', icon: TYPES.miner.icon, name: 'Miner' },
-    { tool: 'belt', icon: TYPES.belt.icon, name: 'Belt' },
-    { tool: 'box', icon: TYPES.box.icon, name: 'Box' },
-    { tool: 'smelter', icon: TYPES.smelter.icon, name: 'Smelter' },
-    { tool: 'fastbelt', icon: TYPES.fastbelt.icon, name: 'Fast' },
-    { tool: 'press', icon: TYPES.press.icon, name: 'Press' },
-    { tool: 'assembler', icon: TYPES.assembler.icon, name: 'Assem' },
-    { tool: 'erase', icon: '🗑️', name: 'Remove', price: '+50%' },
-  ];
-
-  bar.innerHTML = '';
-  for (const t of tools) {
-    // Hide machines the player has not unlocked yet — the shop reveals them.
-    if (TYPES[t.tool] && !isUnlocked(t.tool) && t.tool !== 'miner') continue;
-    const b = document.createElement('button');
-    b.className = 'tool' + (t.tool === UI.tool ? ' selected' : '');
-    b.dataset.tool = t.tool;
-    b.innerHTML = `<span class="ico">${t.icon}</span><span class="nm">${t.name}</span>` +
-                  `<span class="pr">${t.price || ''}</span>`;
-    b.addEventListener('click', () => selectTool(t.tool));
-    bar.appendChild(b);
-  }
-  refreshAffordability();
-}
-
-function selectTool(tool) {
-  UI.tool = tool;
-  for (const btn of document.querySelectorAll('.tool')) {
-    btn.classList.toggle('selected', btn.dataset.tool === tool);
-  }
-  UI.ghost = null;
-  beep(520, 0.04, 'triangle', 0.04);
-}
-
 /* ── shop ──────────────────────────────────────────────────── */
-function openSheet(id) {
-  UI.sheet = id;
-  el('sheet').classList.remove('hidden');
-  renderSheet();
-}
-function closeSheet() {
-  UI.sheet = null;
-  el('sheet').classList.add('hidden');
-}
+function openSheet() { UI.sheet = true; el('sheet').classList.remove('hidden'); renderSheet(); }
+function closeSheet() { UI.sheet = false; el('sheet').classList.add('hidden'); }
 
 function renderSheet() {
   if (!UI.sheet) return;
+  for (const t of document.querySelectorAll('.tab')) t.classList.toggle('on', t.dataset.tab === UI.tab);
   const body = el('sheet-body');
-  for (const t of document.querySelectorAll('.tab')) {
-    t.classList.toggle('on', t.dataset.tab === UI.tab);
-  }
-  body.innerHTML =
-    UI.tab === 'machines' ? machinesHTML()
-  : UI.tab === 'upgrades' ? upgradesHTML()
-  : UI.tab === 'zones'    ? zonesHTML()
-  : prestigeHTML();
-
+  body.innerHTML = UI.tab === 'upgrades' ? upgradesHTML() : prestigeHTML();
   for (const btn of body.querySelectorAll('[data-buy]')) {
     btn.addEventListener('click', () => onBuy(btn.dataset.buy, btn.dataset.id));
   }
 }
 
-function row(opts) {
-  const state = opts.owned ? 'owned' : opts.can ? 'can' : 'cant';
-  const action = opts.owned
+function row(o) {
+  const action = o.owned
     ? '<span class="owned-tag">OWNED</span>'
-    : `<button class="buy" data-buy="${opts.kind}" data-id="${opts.id}" ${opts.can ? '' : 'disabled'}>${opts.price}</button>`;
-  return `
-    <div class="row ${state}">
-      <div class="row-ico">${opts.icon}</div>
+    : `<button class="buy" data-buy="${o.kind}" data-id="${o.id}" ${o.can ? '' : 'disabled'}>${o.price}</button>`;
+  return `<div class="row ${o.owned ? 'owned' : o.can ? 'can' : 'cant'}">
+      <div class="row-ico">${o.icon}</div>
       <div class="row-main">
-        <div class="row-name">${opts.name}${opts.tag ? `<span class="lvl">${opts.tag}</span>` : ''}</div>
-        <div class="row-desc">${opts.desc}</div>
-      </div>
-      ${action}
-    </div>`;
-}
-
-function machinesHTML() {
-  let h = '<p class="hint">One-time unlocks. Each one adds a machine to your build bar.</p>';
-  for (const u of UNLOCKS) {
-    const owned = !!World.unlocked[u.id];
-    const gated = World.level < u.level;
-    h += row({
-      kind: 'unlock', id: u.id, owned,
-      can: !owned && !gated && World.money >= u.cost,
-      icon: TYPES[u.id] ? TYPES[u.id].icon : '✨',
-      name: u.name,
-      tag: gated && !owned ? `needs Lv ${u.level}` : '',
-      // Only buildable machines have a per-unit price; passive unlocks do not.
-      desc: u.desc + (owned || !TYPES[u.id] ? '' : ` · then ${money(TYPES[u.id].cost)} each to build`),
-      price: gated ? `Lv ${u.level}` : money(u.cost),
-    });
-  }
-  return h;
+        <div class="row-name">${o.name}${o.tag ? `<span class="lvl">${o.tag}</span>` : ''}</div>
+        <div class="row-desc">${o.desc}</div>
+      </div>${action}</div>`;
 }
 
 function upgradesHTML() {
-  let h = '<p class="hint">Buy these forever. Costs climb, so does your output.</p>';
-  for (const u of UPGRADES) {
-    const n = upLevel(u.id);
-    const cost = upgradeCost(u, n);
+  let h = '<p class="hint">Upgrade individual machines by tapping the bubbles on the floor. These boost the whole factory.</p>';
+  for (const g of GLOBALS) {
+    const n = gLevel(g.id);
+    const maxed = g.max !== undefined && n >= g.max;
+    const cost = globalCost(g, n);
     h += row({
-      kind: 'upgrade', id: u.id, owned: false,
-      can: World.money >= cost,
-      icon: u.icon,
-      name: u.name,
-      tag: `Lv ${n}`,
-      desc: `${u.desc} — now ${u.label(n)}`,
+      kind: 'global', id: g.id, owned: maxed,
+      can: !maxed && World.money >= cost,
+      icon: g.icon, name: g.name,
+      tag: g.label ? g.label(n) : `Lv ${n}`,
+      desc: g.desc,
       price: money(cost),
     });
   }
-  return h;
-}
-
-function zonesHTML() {
-  let h = '<p class="hint">Each zone holds a richer material worth far more per item.</p>';
-  for (let i = 0; i < ZONES.length; i++) {
-    const z = ZONES[i];
-    const B = BASES[z.base];
-    const owned = i <= World.zone;
-    const next = i === World.zone + 1;
-    const gated = World.level < z.level;
-    h += row({
-      kind: 'zone', id: String(i), owned,
-      can: next && !gated && World.money >= z.cost,
-      icon: owned ? '🗺️' : '🔒',
-      name: B.zone,
-      tag: !owned && gated ? `needs Lv ${z.level}` : '',
-      desc: `${B.name} ore — ${money(BASES[z.base].v)} raw, up to ${money(BASES[z.base].v * 30)} as a component`,
-      price: next ? (gated ? `Lv ${z.level}` : money(z.cost)) : 'locked',
-    });
-  }
+  const gated = World.level < AUTOCOLLECT_LEVEL;
+  h += row({
+    kind: 'auto', id: 'auto', owned: World.autocollect,
+    can: !World.autocollect && !gated && World.money >= AUTOCOLLECT_COST,
+    icon: '🧲', name: 'Cash Magnet',
+    tag: gated && !World.autocollect ? `needs Lv ${AUTOCOLLECT_LEVEL}` : '',
+    desc: 'Collects every payout for you, forever',
+    price: gated ? `Lv ${AUTOCOLLECT_LEVEL}` : money(AUTOCOLLECT_COST),
+  });
   return h;
 }
 
 function prestigeHTML() {
   const gain = pendingBlueprints();
   const pct = Math.round((blueprintBonus(World.blueprints) - 1) * 100);
-  return `
-    <p class="hint">Rebuild from scratch and keep permanent Blueprints. Everything else resets.</p>
+  const next = PRESTIGE_AT * Math.pow(World.blueprints + 1, 2);
+  return `<p class="hint">Open a brand new factory and keep permanent Blueprints. Machines, upgrades and cash reset.</p>
     <div class="prestige">
       <div class="bp-count">${World.blueprints}</div>
       <div class="bp-label">Blueprints · +${pct}% income</div>
       <div class="bp-stats">
         <div><span>${money(World.earned)}</span><small>earned this run</small></div>
-        <div><span>${World.prestiges}</span><small>rebuilds</small></div>
+        <div><span>${fmt(World.shipped)}</span><small>items shipped</small></div>
+        <div><span>${World.prestiges}</span><small>factories</small></div>
       </div>
       ${gain > 0
-        ? `<button class="wide primary" data-buy="prestige" data-id="go">Rebuild for +${gain} Blueprint${gain > 1 ? 's' : ''}</button>`
-        : `<button class="wide" disabled>Earn ${money(PRESTIGE_AT * Math.pow(World.blueprints + 1, 2))} total to rebuild</button>`}
+        ? `<button class="wide primary" data-buy="prestige" data-id="go">New factory · +${gain} Blueprint${gain > 1 ? 's' : ''}</button>`
+        : `<button class="wide" disabled>Earn ${money(next)} total to move on</button>`}
     </div>`;
 }
 
 function onBuy(kind, id) {
   let ok = false;
-  if (kind === 'unlock') {
-    ok = buyUnlock(id);
-    if (ok) buildToolbar();
-  } else if (kind === 'upgrade') {
-    ok = buyUpgrade(id);
-    if (ok) toast(`${UPGRADES.find(u => u.id === id).name} → Lv ${upLevel(id)}`, 'good');
-  } else if (kind === 'zone') {
-    ok = buyZone();
+  if (kind === 'global') {
+    ok = buyGlobal(id);
+    if (ok) toast(`${GLOBALS.find(g => g.id === id).name} improved`, 'good');
+  } else if (kind === 'auto') {
+    ok = buyAutocollect();
+    if (ok) toast('Cash Magnet installed', 'good');
   } else if (kind === 'prestige') {
     const gain = prestige();
     if (gain) {
       ok = true;
-      buildToolbar();
-      centerOn(World.start.x, World.start.y);
-      banner('FACTORY REBUILT', `+${gain} Blueprint${gain > 1 ? 's' : ''}`);
+      banner('NEW FACTORY', `+${gain} Blueprint${gain > 1 ? 's' : ''}`);
       Cam.shake = 22;
+      confetti(FLOOR_W / 2, FLOOR_H / 2, 34);
     }
   }
-
   if (ok) {
-    beep(660, 0.09, 'sine', 0.07);
-    setTimeout(() => beep(880, 0.11, 'sine', 0.07), 70);
-    buzz(18);
-    lastMoney = -1;                 // force the HUD to repaint prices
+    chime([660, 880]);
+    buzz(16);
+    lastMoney = -1;
     renderSheet();
     saveGame();
   } else {
@@ -2268,22 +1867,12 @@ function onBuy(kind, id) {
 
 /* ── wiring ────────────────────────────────────────────────── */
 function initUI() {
-  buildToolbar();
-
-  el('sell').addEventListener('click', () => {
-    const cash = sellAll();
-    if (!cash) return;
-    Cam.shake = 6;
-  });
-
-  el('btn-rotate').addEventListener('click', e => {
-    UI.dir = (UI.dir + 1) % 4;
-    e.currentTarget.classList.remove('spin');
-    void e.currentTarget.offsetWidth;
-    e.currentTarget.classList.add('spin');
-    beep(440, 0.04, 'triangle', 0.04);
-    toast(['Facing →', 'Facing ↓', 'Facing ←', 'Facing ↑'][UI.dir]);
-  });
+  el('btn-shop').addEventListener('click', () => { UI.tab = 'upgrades'; openSheet(); });
+  el('sheet-close').addEventListener('click', closeSheet);
+  el('sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
+  for (const t of document.querySelectorAll('.tab')) {
+    t.addEventListener('click', () => { UI.tab = t.dataset.tab; renderSheet(); beep(500, 0.03, 'triangle', 0.03); });
+  }
 
   el('btn-sound').addEventListener('click', e => {
     UI.sound = !UI.sound;
@@ -2291,86 +1880,81 @@ function initUI() {
     if (UI.sound) beep(660, 0.06);
   });
 
-  el('btn-shop').addEventListener('click', () => { UI.tab = 'machines'; openSheet('shop'); });
-  el('sheet-close').addEventListener('click', closeSheet);
-  el('sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
-
-  for (const t of document.querySelectorAll('.tab')) {
-    t.addEventListener('click', () => { UI.tab = t.dataset.tab; renderSheet(); beep(500, 0.03, 'triangle', 0.03); });
-  }
+  el('btn-collect').addEventListener('click', () => {
+    const c = dockCenter();
+    const total = collectAllCash();
+    if (!total) return;
+    addPop('+' + money(total), c.x, c.y - 0.6, COL.mint, true);
+  });
 
   el('btn-reset').addEventListener('click', () => {
-    if (!confirm('Wipe everything, including Blueprints, and start a brand new map?')) return;
+    if (!confirm('Wipe everything, including Blueprints, and start over?')) return;
     World.blueprints = 0;
     World.prestiges = 0;
     newGame();
     tutorialStep = 0;
-    buildToolbar();
-    centerOn(World.start.x, World.start.y);
-    Cam.zoom = 1;
     closeSheet();
     saveGame();
-    toast('New map generated');
+    toast('Fresh factory');
   });
 
-  /* Simulation events drive all the juice. */
+  /* Simulation events drive all the feedback. */
   Events.levelUp = lvl => {
     banner(`LEVEL ${lvl}`, levelReward(lvl));
-    Cam.shake = 16;
+    Cam.shake = 15;
     chime([660, 880, 1170]);
     buzz([12, 40, 18]);
-    const cx = screenToWorldX(VW / 2) / TILE, cy = screenToWorldY(VH * 0.4) / TILE;
-    confetti(cx, cy, 30);
-    setTimeout(() => confetti(cx, cy, 20), 160);
+    confetti(FLOOR_W / 2, FLOOR_H * 0.45, 30);
   };
 
-  Events.sold = (cash, quiet) => {
-    if (!quiet) {
-      chime([720, 960], 60);
-      buzz(20);
-      toast(`Sold for ${money(cash)}`, 'good');
-      // Coins fly out of the boxes that actually emptied.
-      for (const b of World.buildings) {
-        if (b.type === 'box') coinBurst(b.x, b.y, 6);
-      }
-    }
-    addPop('+' + money(cash),
-      screenToWorldX(VW / 2) / TILE,
-      screenToWorldY(VH * 0.34) / TILE, COL.gold, !quiet);
+  Events.paid = (cash, truck) => {
+    beep(560, 0.06, 'sine', 0.05);
+    coinBurst(truck.x, truck.y - 0.6, 5);
   };
 
-  Events.produced = (b, res) => {
-    // Sparks only for processed goods; miners fire too often to be worth it.
-    if (itemStage(res) > 0) burst(b.x, b.y, BASES[itemBase(res)].hi, 4, 45);
+  Events.collected = c => {
+    chime([740, 990], 55);
+    buzz(12);
+    coinBurst(c.x, c.y, 6);
+    addPop('+' + money(c.amount), c.x, c.y - 0.3, COL.mintDark);
   };
 
-  Events.unlocked = u => {
-    banner('UNLOCKED', u.name);
+  Events.built = st => {
+    banner('BUILT', STATIONS[st.type].name);
     Cam.shake = 12;
     chime([520, 700, 940]);
+    const p = PADS[st.pad];
+    confetti(p.x + ST_SIZE / 2, p.y + ST_SIZE / 2, 18);
+  };
+
+  Events.upgraded = st => {
+    beep(720, 0.06, 'square', 0.045);
+    buzz(8);
+    const p = PADS[st.pad];
+    burst(p.x + ST_SIZE / 2, p.y + ST_SIZE / 2, STATIONS[st.type].skin[0], 6, 1.6);
+    addPop('Lv ' + st.level, p.x + ST_SIZE / 2, p.y, COL.mintDark);
   };
 }
 
 function levelReward(lvl) {
-  const z = ZONES.find(z => z.level === lvl);
-  if (z) return `${BASES[z.base].zone} available in the shop`;
-  const u = UNLOCKS.find(u => u.level === lvl);
-  if (u) return `${u.name} available in the shop`;
-  return 'Keep building';
+  const pad = PADS.findIndex(p => p.level === lvl);
+  if (pad >= 0) return `${STATIONS[PADS[pad].type].name} pad unlocked`;
+  if (lvl === AUTOCOLLECT_LEVEL) return 'Cash Magnet available in the shop';
+  return 'Keep shipping';
 }
 
 /* ── tutorial ──────────────────────────────────────────────── */
 const TUTORIAL = [
-  { text: 'Tap <b>Miner</b>, then tap a glowing <b>ore</b> tile.',
-    done: () => World.buildings.some(b => b.type === 'miner') },
-  { text: 'Place a <b>Box</b> a few tiles from the miner.',
-    done: () => World.buildings.some(b => b.type === 'box') },
-  { text: 'Drag <b>Belt</b> from the miner into the box.',
-    done: () => storedTotal() > 0 },
-  { text: 'Tap <b>SELL</b> to turn ore into cash and XP.',
-    done: () => World.soldCount > 0 },
-  { text: 'Open the <b>Shop</b> 🛒 — upgrades make everything faster.',
-    done: () => UPGRADES.some(u => upLevel(u.id) > 0) },
+  { text: 'Your <b>Drill</b> is running. Wait for a truck to load up.',
+    done: () => World.earned > 0 || World.cash.length > 0 },
+  { text: 'Tap the <b>cash</b> on the dock to collect it.',
+    done: () => World.earned > 0 },
+  { text: 'Tap the green <b>bubble</b> over the Drill to upgrade it.',
+    done: () => World.stations.some(s => s && s.level > 1) },
+  { text: 'Build a <b>Furnace</b> — it turns ore into far pricier ingots.',
+    done: () => World.stations.some(s => s && s.type === 1) },
+  { text: 'Open the <b>Shop</b> 🛒 and hire a second worker.',
+    done: () => gLevel('hire') > 0 },
 ];
 let tutorialStep = 0;
 
@@ -2383,7 +1967,7 @@ function updateTutorial() {
   }
   if (tutorialStep >= TUTORIAL.length) {
     box.classList.add('hidden');
-    toast('You are on your own now. Build big.', 'good');
+    toast('The factory is yours. Make it huge.', 'good');
     return;
   }
   box.classList.remove('hidden');
@@ -2397,201 +1981,46 @@ function updateTutorial() {
    Factory Forge — input and the game loop
    ────────────────────────────────────────────────────────── */
 
-/* ── build actions ─────────────────────────────────────────── */
-function tryPlace(tool, x, y, dir, quiet) {
-  if (tool === 'erase') {
-    const r = demolish(x, y);
-    if (r) {
-      beep(180, 0.06, 'sawtooth', 0.05);
-      addPop('+' + money(r.refund), x, y, '#9fe8bd');
-      burst(x, y, '#7c8aa0', 5, 40);
+/* Everything you touch is a bubble or a cash pile, hit-tested in screen
+   space against the list the renderer rebuilds each frame. */
+function tapAt(px, py) {
+  // Later entries are drawn on top, so search backwards.
+  for (let i = HIT.length - 1; i >= 0; i--) {
+    const h = HIT[i];
+    if (px < h.x || px > h.x + h.w || py < h.y || py > h.y + h.h) continue;
+
+    if (h.kind === 'cash') {
+      const c = World.cash[h.ref];
+      if (c) collectCash(h.ref);
+      return true;
     }
-    return !!r;
-  }
-
-  const there = at(x, y);
-  const beltish = tool === 'belt' || tool === 'fastbelt';
-  const why = isBelt(there) && beltish ? null : canPlace(tool, x, y);
-  if (why) {
-    // Money and lock problems are always worth saying, even mid-drag.
-    if (!quiet || why.startsWith('Need') || why.endsWith('locked')) {
-      toast(why, 'bad');
-      beep(150, 0.09, 'sawtooth', 0.05);
+    if (h.kind === 'upgrade') {
+      if (!upgradeStation(h.ref)) { beep(150, 0.08, 'sawtooth', 0.05); shakeBubble(); }
+      else saveGame();
+      return true;
     }
-    return false;
+    if (h.kind === 'build') {
+      const why = canBuild(h.ref);
+      if (why) { toast(why, 'bad'); beep(150, 0.08, 'sawtooth', 0.05); }
+      else { buildStation(h.ref); saveGame(); }
+      return true;
+    }
   }
-
-  const b = place(tool, x, y, dir);
-  if (!b) return false;
-  beep(beltish ? 380 : 300, 0.05, 'square', 0.045);
-  buzz(8);
-  if (!beltish) burst(x, y, '#8fa4c4', 6, 55);
-  return true;
+  return false;
 }
 
-/* Step one axis at a time so a fast drag still leaves an unbroken belt line. */
-function tilesBetween(a, b) {
-  const out = [];
-  let x = a.x, y = a.y;
-  const dx = Math.abs(b.x - x), sx = x < b.x ? 1 : -1;
-  const dy = -Math.abs(b.y - y), sy = y < b.y ? 1 : -1;
-  let err = dx + dy;
-  for (let guard = 0; guard < 512; guard++) {
-    if (x === b.x && y === b.y) break;
-    const e2 = 2 * err;
-    if (e2 >= dy && x !== b.x) { err += dy; x += sx; }
-    else if (e2 <= dx && y !== b.y) { err += dx; y += sy; }
-    else break;
-    out.push({ x, y });
-  }
-  return out;
-}
-
-const dirBetween = (from, to) => {
-  if (to.x > from.x) return 0;
-  if (to.y > from.y) return 1;
-  if (to.x < from.x) return 2;
-  return 3;
-};
-
-function applyBuild(t) {
-  if (UI.tool === 'erase') { tryPlace('erase', t.x, t.y, 0, false); return; }
-  // Starting a belt drag on a machine anchors the line there rather than
-  // complaining — dragging out of a miner is the natural gesture.
-  if (UI.tool === 'belt' || UI.tool === 'fastbelt') {
-    const ex = at(t.x, t.y);
-    if (ex && !isBelt(ex)) return;
-  }
-  tryPlace(UI.tool, t.x, t.y, UI.dir, false);
-}
-
-/* ── pointer input ─────────────────────────────────────────── */
-const pointers = new Map();
-let drag = null;
-let pan = null;
-
-const avg = (arr, k) => arr.reduce((s, p) => s + p[k], 0) / arr.length;
-
-function startPan() {
-  const pts = [...pointers.values()];
-  if (!pts.length) return;
-  pan = {
-    zoom: Cam.zoom,
-    dist: pts.length === 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0,
-    worldX: screenToWorldX(avg(pts, 'x')),
-    worldY: screenToWorldY(avg(pts, 'y')),
-  };
-}
-
-function movePan() {
-  const pts = [...pointers.values()];
-  if (!pts.length || !pan) return;
-  const cx = avg(pts, 'x'), cy = avg(pts, 'y');
-
-  if (pts.length === 2 && pan.dist > 0) {
-    const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-    Cam.zoom = Math.max(Cam.minZoom, Math.min(Cam.maxZoom, pan.zoom * (d / pan.dist)));
-  }
-  // Keep the world point under the fingers pinned to the fingers.
-  Cam.x = pan.worldX - (cx - VW / 2) / Cam.zoom;
-  Cam.y = pan.worldY - (cy - VH / 2) / Cam.zoom;
-  clampCamera();
-}
+function shakeBubble() { Cam.shake = 4; }
 
 canvas.addEventListener('pointerdown', e => {
-  canvas.setPointerCapture(e.pointerId);
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   unlockAudio();
-
-  if (pointers.size === 2) { drag = null; startPan(); return; }
-  if (pointers.size > 2) return;
-
-  if (UI.tool === 'hand') { startPan(); return; }
-
-  const t = screenToTile(e.clientX, e.clientY);
-  drag = { last: t };
-  applyBuild(t);
+  tapAt(e.clientX, e.clientY);
 });
-
-canvas.addEventListener('pointermove', e => {
-  const p = pointers.get(e.pointerId);
-  if (!p) { hoverGhost(e.clientX, e.clientY); return; }
-  p.x = e.clientX; p.y = e.clientY;
-
-  if (pan) { movePan(); return; }
-  if (!drag) return;
-
-  const t = screenToTile(e.clientX, e.clientY);
-  if (t.x === drag.last.x && t.y === drag.last.y) return;
-
-  const beltish = UI.tool === 'belt' || UI.tool === 'fastbelt';
-  for (const step of tilesBetween(drag.last, t)) {
-    if (beltish) {
-      const d = dirBetween(drag.last, step);
-      UI.dir = d;
-      const prev = at(drag.last.x, drag.last.y);
-      if (prev) {
-        // Re-aim what we are leaving — including machines, so dragging a belt
-        // out of a miner points its output at the new line automatically.
-        if (isBelt(prev) || prev.type === 'miner' || PROCESSORS.includes(prev.type)) prev.dir = d;
-      } else {
-        tryPlace(UI.tool, drag.last.x, drag.last.y, d, true);
-      }
-      tryPlace(UI.tool, step.x, step.y, d, true);
-    } else if (UI.tool === 'erase') {
-      tryPlace('erase', step.x, step.y, 0, true);
-    }
-    drag.last = step;
-  }
-  hoverGhost(e.clientX, e.clientY);
-});
-
-function endPointer(e) {
-  pointers.delete(e.pointerId);
-  if (pointers.size < 2) pan = null;
-  if (pointers.size === 1 && UI.tool === 'hand') startPan();
-  if (pointers.size === 0) {
-    if (drag) saveGame();
-    drag = null;
-    UI.ghost = null;
-  }
-}
-canvas.addEventListener('pointerup', endPointer);
-canvas.addEventListener('pointercancel', endPointer);
-
-function hoverGhost(sx, sy) {
-  if (UI.tool === 'hand') { UI.ghost = null; return; }
-  const t = screenToTile(sx, sy);
-  const there = at(t.x, t.y);
-  let ok;
-  if (UI.tool === 'erase') ok = !!there;
-  else if ((UI.tool === 'belt' || UI.tool === 'fastbelt') && isBelt(there)) ok = true;
-  else ok = !canPlace(UI.tool, t.x, t.y);
-  UI.ghost = { x: t.x, y: t.y, ok, tool: UI.tool, dir: UI.dir };
-}
-
-/* Desktop conveniences — harmless on phones. */
-canvas.addEventListener('wheel', e => {
-  e.preventDefault();
-  const wx = screenToWorldX(e.clientX), wy = screenToWorldY(e.clientY);
-  Cam.zoom *= e.deltaY < 0 ? 1.12 : 1 / 1.12;
-  clampCamera();
-  Cam.x = wx - (e.clientX - VW / 2) / Cam.zoom;
-  Cam.y = wy - (e.clientY - VH / 2) / Cam.zoom;
-  clampCamera();
-}, { passive: false });
 
 window.addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT') return;
   const k = e.key.toLowerCase();
-  if (k === 'r') el('btn-rotate').click();
-  else if (k === 'escape') closeSheet();
-  else if (k === ' ') { e.preventDefault(); el('sell').click(); }
-  else if (k >= '1' && k <= '9') {
-    const btns = document.querySelectorAll('.tool');
-    const b = btns[+k - 1];
-    if (b) b.click();
-  }
+  if (k === 'escape') closeSheet();
+  else if (k === 'c') el('btn-collect').click();
+  else if (k === 's') el('btn-shop').click();
 });
 
 document.addEventListener('contextmenu', e => e.preventDefault());
@@ -2601,40 +2030,39 @@ window.addEventListener('orientationchange', () => setTimeout(resize, 120));
 /* ── boot ──────────────────────────────────────────────────── */
 resize();
 if (loadGame()) {
-  tutorialStep = TUTORIAL.length;                  // returning player
+  tutorialStep = TUTORIAL.length;
+  const offline = claimOffline();
+  if (offline > 0) {
+    setTimeout(() => {
+      banner('WELCOME BACK', `The night shift earned ${money(offline)}`);
+      chime([520, 700, 940]);
+    }, 400);
+  }
 } else {
-  newGame(1337);
+  newGame();
 }
 initUI();
-centerOn(World.start.x, World.start.y);
-
-if (World.buildings.length) {
-  let sx = 0, sy = 0;
-  for (const b of World.buildings) { sx += b.x; sy += b.y; }
-  centerOn(sx / World.buildings.length, sy / World.buildings.length);
-}
 
 let last = performance.now();
-let saveAcc = 0;
-let sheetAcc = 0;
+let saveAcc = 0, sheetAcc = 0;
 
 function frame(now) {
-  // Clamp dt so a backgrounded tab does not teleport every item at once.
+  // Clamp dt so a backgrounded tab does not fast-forward the whole factory.
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
 
   update(dt);
   updateParticles(dt);
-  draw(now, UI.ghost);
+  draw(now);
   updateHUD();
   updateTutorial();
 
   // The shop shows live prices, so refresh it while it is open.
   sheetAcc += dt;
-  if (UI.sheet && sheetAcc > 0.5) { sheetAcc = 0; renderSheet(); }
+  if (UI.sheet && sheetAcc > 0.4) { sheetAcc = 0; renderSheet(); }
 
   saveAcc += dt;
-  if (saveAcc > 10) { saveAcc = 0; saveGame(); }
+  if (saveAcc > 8) { saveAcc = 0; saveGame(); }
 
   requestAnimationFrame(frame);
 }
