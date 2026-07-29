@@ -24,23 +24,43 @@ const STATIONS = [
 /* Measured in tiles. The whole floor is scaled to fit the phone screen, so
    there is no camera to manage — everything is always visible. */
 const FLOOR_W = 8;
-const FLOOR_H = 13.2;
+const FLOOR_H = 14.1;
 const ST_SIZE = 2.2;
 
 /* Two columns with a walking aisle between them, dock across the bottom. */
 const PADS = [
-  { type: 0, x: 0.55, y: 0.45, cost: 0,        level: 1  },
-  { type: 1, x: 0.55, y: 3.05, cost: 350,      level: 2  },
-  { type: 0, x: 5.25, y: 0.45, cost: 3500,     level: 3  },
-  { type: 2, x: 0.55, y: 5.65, cost: 20000,    level: 5  },
-  { type: 1, x: 5.25, y: 3.05, cost: 90000,    level: 7  },
-  { type: 3, x: 0.55, y: 8.25, cost: 500000,   level: 9  },
-  { type: 2, x: 5.25, y: 5.65, cost: 4000000,  level: 12 },
-  { type: 3, x: 5.25, y: 8.25, cost: 40000000, level: 15 },
+  { type: 0, x: 0.55, y: 0.35, cost: 0,        level: 1  },
+  { type: 1, x: 0.55, y: 2.95, cost: 350,      level: 2  },
+  { type: 0, x: 5.25, y: 0.35, cost: 3500,     level: 3  },
+  { type: 2, x: 0.55, y: 5.55, cost: 20000,    level: 5  },
+  { type: 1, x: 5.25, y: 2.95, cost: 90000,    level: 7  },
+  { type: 3, x: 0.55, y: 8.15, cost: 500000,   level: 9  },
+  { type: 2, x: 5.25, y: 5.55, cost: 4000000,  level: 12 },
+  { type: 3, x: 5.25, y: 8.15, cost: 40000000, level: 15 },
 ];
 
-const DOCK  = { x: 2.3, y: 10.9, w: 3.4, h: 1.9 };
+/* A loading platform across the bottom, with a yard of truck bays below it so
+   waiting customers are always visible. */
+const DOCK = { x: 0.4, y: 10.85, w: 7.2, h: 1.0 };
+const BAYS = [
+  { x: 0.45, y: 12.15 },
+  { x: 2.95, y: 12.15 },
+  { x: 5.45, y: 12.15 },
+];
+const BAY_W = 2.1, BAY_H = 1.5;
 const IDLE_SPOT = { x: 4.0, y: 9.9 };
+
+/* Trucks wait this long before giving up and pulling away. */
+const PATIENCE = 32;
+
+/* Gift crates drop on the floor and are opened with a tap. */
+const CRATE_EVERY = 70;
+const CRATE_MAX = 2;
+
+/* Free speed boost, on a cooldown. */
+const BOOST_TIME = 30;
+const BOOST_COOLDOWN = 120;
+const BOOST_MULT = 2;
 
 /* ── Global upgrades ───────────────────────────────────────── */
 const GLOBALS = [

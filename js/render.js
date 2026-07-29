@@ -50,7 +50,7 @@ function resize() {
 
 /* Scale the floor into the gap between the HUD and the bottom bar. */
 function fitFloor() {
-  const top = 112, bottom = 66;
+  const top = 112, bottom = 82;
   const availH = Math.max(120, VH - top - bottom);
   Cam.zoom = Math.min(VW / (FLOOR_W * U), availH / (FLOOR_H * U));
   Cam.ox = (VW - FLOOR_W * U * Cam.zoom) / 2;
@@ -204,7 +204,8 @@ function draw(now) {
   ctx.fillRect(0, 0, VW, VH);
 
   drawFloor(now);
-  drawDock(now);
+  drawBays();
+  drawDock();
 
   for (const t of World.trucks) drawTruck(t);
 
@@ -214,6 +215,7 @@ function draw(now) {
 
   for (const w of World.workers) drawWorker(w, now);
 
+  drawCrates(now);
   drawCash(now);
   for (let i = 0; i < PADS.length; i++) {
     if (World.stations[i]) drawUpgradeBubble(World.stations[i], now);
@@ -249,87 +251,153 @@ function drawFloor(now) {
   void now;
 }
 
-/* ── dock ──────────────────────────────────────────────────── */
-function drawDock(now) {
+/* ── dock and truck yard ──────────────────────────────────── */
+function drawDock() {
   const x = sx(DOCK.x), y = sy(DOCK.y), w = ss(DOCK.w), h = ss(DOCK.h);
 
   ctx.fillStyle = COL.shadow;
-  rr(x, y + ss(0.1), w, h, ss(0.22)); ctx.fill();
+  rr(x, y + ss(0.09), w, h, ss(0.2)); ctx.fill();
 
   const g = ctx.createLinearGradient(0, y, 0, y + h);
   g.addColorStop(0, COL.dock);
   g.addColorStop(1, COL.dockDark);
   ctx.fillStyle = g;
-  rr(x, y, w, h, ss(0.22)); ctx.fill();
+  rr(x, y, w, h, ss(0.2)); ctx.fill();
   ctx.strokeStyle = '#4d5866';
-  ctx.lineWidth = Math.max(2, ss(0.06));
-  rr(x, y, w, h, ss(0.22)); ctx.stroke();
+  ctx.lineWidth = Math.max(2, ss(0.055));
+  rr(x, y, w, h, ss(0.2)); ctx.stroke();
 
-  // Hazard stripes across the loading edge.
+  // Hazard stripes along the loading edge.
   ctx.save();
-  rr(x, y, w, h, ss(0.22)); ctx.clip();
+  rr(x, y, w, h, ss(0.2)); ctx.clip();
   ctx.fillStyle = COL.gold;
-  const sw = ss(0.26);
+  const sw = ss(0.24);
   for (let i = -2; i < w / sw + 2; i++) {
     ctx.beginPath();
     ctx.moveTo(x + i * sw * 2, y + h);
     ctx.lineTo(x + i * sw * 2 + sw, y + h);
-    ctx.lineTo(x + i * sw * 2 + sw - ss(0.3), y + h - ss(0.3));
-    ctx.lineTo(x + i * sw * 2 - ss(0.3), y + h - ss(0.3));
+    ctx.lineTo(x + i * sw * 2 + sw - ss(0.26), y + h - ss(0.26));
+    ctx.lineTo(x + i * sw * 2 - ss(0.26), y + h - ss(0.26));
     ctx.closePath(); ctx.fill();
   }
   ctx.restore();
 
-  // Crates already waiting to be loaded.
+  // Goods waiting to be loaded, laid along the platform.
   const total = dockTotal();
   if (total > 0) {
-    let n = Math.min(8, Math.ceil(total / 2));
     let best = 0;
     for (let p = PRODUCTS.length - 1; p >= 0; p--) if (World.dock.store[p]) { best = p; break; }
-    const cw = ss(0.42);
+    const n = Math.min(12, total);
+    const cw = ss(0.4);
     for (let i = 0; i < n; i++) {
-      const cx = x + ss(0.3) + (i % 4) * cw * 1.25;
-      const cy = y + ss(0.52) + Math.floor(i / 4) * cw * 1.2;
-      drawProduct(cx + cw / 2, cy + cw / 2, cw * 0.55, best);
+      drawProduct(x + ss(0.4) + i * cw * 1.15, y + h * 0.42, cw * 0.42, best);
     }
   }
+}
 
-  // Label rides the top edge so cash piles never land on top of it.
-  ctx.font = `900 ${Math.round(11 * Math.max(1, Cam.zoom))}px ${FONT}`;
-  ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(255,255,255,.8)';
-  ctx.fillText('LOADING DOCK', x + w / 2, y + ss(0.32));
-  ctx.textAlign = 'start';
-  void now;
+function drawBays() {
+  for (let i = 0; i < BAYS.length; i++) {
+    const open = i < bayCount();
+    const b = BAYS[i];
+    const x = sx(b.x), y = sy(b.y), w = ss(BAY_W), h = ss(BAY_H);
+    ctx.save();
+    ctx.setLineDash([ss(0.18), ss(0.14)]);
+    ctx.strokeStyle = open ? '#b3a68b' : '#c9bda2';
+    ctx.lineWidth = Math.max(2, ss(0.05));
+    ctx.globalAlpha = open ? 0.8 : 0.4;
+    rr(x, y, w, h, ss(0.2)); ctx.stroke();
+    ctx.restore();
+    if (!open) {
+      ctx.font = `900 ${Math.round(10 * Math.max(1, Cam.zoom))}px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = COL.ink;
+      ctx.globalAlpha = 0.4;
+      ctx.fillText('🔒 BAY', x + w / 2, y + h / 2 + ss(0.08));
+      ctx.globalAlpha = 1;
+      ctx.textAlign = 'start';
+    }
+  }
 }
 
 function drawTruck(t) {
-  const w = ss(2.0), h = ss(1.5);
+  const w = ss(BAY_W * 0.94), h = ss(BAY_H * 0.86);
   const x = sx(t.x) - w / 2, y = sy(t.y) - h / 2;
 
   ctx.fillStyle = COL.shadow;
-  rr(x, y + ss(0.12), w, h, ss(0.2)); ctx.fill();
+  rr(x, y + ss(0.1), w, h, ss(0.18)); ctx.fill();
 
-  ctx.fillStyle = '#e8e2d6';                        // trailer
-  rr(x, y, w * 0.66, h, ss(0.18)); ctx.fill();
-  ctx.strokeStyle = '#9aa0a8'; ctx.lineWidth = Math.max(2, ss(0.05));
-  rr(x, y, w * 0.66, h, ss(0.18)); ctx.stroke();
+  ctx.fillStyle = '#e8e2d6';
+  rr(x, y, w * 0.64, h, ss(0.16)); ctx.fill();
+  ctx.strokeStyle = '#9aa0a8'; ctx.lineWidth = Math.max(2, ss(0.045));
+  rr(x, y, w * 0.64, h, ss(0.16)); ctx.stroke();
 
-  ctx.fillStyle = COL.coral;                        // cab
-  rr(x + w * 0.64, y + h * 0.08, w * 0.36, h * 0.84, ss(0.18)); ctx.fill();
+  ctx.fillStyle = COL.coral;
+  rr(x + w * 0.62, y + h * 0.06, w * 0.38, h * 0.88, ss(0.16)); ctx.fill();
   ctx.strokeStyle = '#c2452f';
-  rr(x + w * 0.64, y + h * 0.08, w * 0.36, h * 0.84, ss(0.18)); ctx.stroke();
+  rr(x + w * 0.62, y + h * 0.06, w * 0.38, h * 0.88, ss(0.16)); ctx.stroke();
   ctx.fillStyle = '#bfe6f5';
-  rr(x + w * 0.72, y + h * 0.2, w * 0.2, h * 0.3, ss(0.08)); ctx.fill();
+  rr(x + w * 0.7, y + h * 0.18, w * 0.22, h * 0.3, ss(0.07)); ctx.fill();
 
-  // Load meter so you can see the truck filling up.
+  if (t.state !== 'loading') return;
+
+  // Load meter.
   const pct = Math.min(1, t.load / t.cap);
-  const bw = w * 0.54, bh = ss(0.16);
-  const bx = x + w * 0.06, by = y + h - bh - ss(0.12);
-  ctx.fillStyle = 'rgba(0,0,0,.18)';
+  const bw = w * 0.52, bh = ss(0.15);
+  const bx = x + w * 0.06, by = y + h - bh - ss(0.1);
+  ctx.fillStyle = 'rgba(0,0,0,.2)';
   rr(bx, by, bw, bh, bh / 2); ctx.fill();
-  ctx.fillStyle = COL.mint;
-  if (pct > 0) { rr(bx, by, Math.max(bh, bw * pct), bh, bh / 2); ctx.fill(); }
+  if (pct > 0) {
+    ctx.fillStyle = COL.mint;
+    rr(bx, by, Math.max(bh, bw * pct), bh, bh / 2); ctx.fill();
+  }
+  ctx.fillStyle = '#fff';
+  ctx.font = `900 ${Math.round(ss(0.26))}px ${FONT}`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(`${t.load}/${t.cap}`, bx + bw / 2, by + bh / 2 + ss(0.01));
+
+  // A patience face above the cab, so a waiting customer is obvious.
+  const mood = t.mood;
+  const fx = x + w * 0.81, fy = y - ss(0.22);
+  const fr = ss(0.26);
+  ctx.fillStyle = mood > 0.5 ? COL.mint : mood > 0.22 ? COL.gold : COL.coral;
+  ctx.beginPath(); ctx.arc(fx, fy, fr, 0, 6.2832); ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1.5, fr * 0.22); ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.font = `900 ${Math.round(fr * 1.15)}px ${FONT}`;
+  ctx.fillText(mood > 0.5 ? '🙂' : mood > 0.22 ? '😐' : '😠', fx, fy + fr * 0.06);
+  ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+}
+
+/* ── gift crates ───────────────────────────────────────────── */
+function drawCrates(now) {
+  for (let i = 0; i < World.crates.length; i++) {
+    const c = World.crates[i];
+    const s = ss(0.9) * (0.5 + 0.5 * c.pop);
+    const bob = Math.sin(now * 0.004 + i * 2) * ss(0.06);
+    const x = sx(c.x), y = sy(c.y) + bob;
+
+    ctx.fillStyle = COL.shadow;
+    ctx.beginPath(); ctx.ellipse(x, y + s * 0.55, s * 0.45, s * 0.16, 0, 0, 6.2832); ctx.fill();
+
+    ctx.fillStyle = '#d79a4e';
+    rr(x - s / 2, y - s / 2, s, s, s * 0.16); ctx.fill();
+    ctx.strokeStyle = '#8a5f2c'; ctx.lineWidth = Math.max(2, s * 0.08);
+    rr(x - s / 2, y - s / 2, s, s, s * 0.16); ctx.stroke();
+
+    ctx.fillStyle = COL.coral;                       // ribbon
+    ctx.fillRect(x - s * 0.09, y - s / 2, s * 0.18, s);
+    ctx.fillRect(x - s / 2, y - s * 0.09, s, s * 0.18);
+
+    ctx.fillStyle = '#fff';
+    ctx.font = `900 ${Math.round(s * 0.4)}px ${FONT}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('?', x, y + s * 0.02);
+    ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+
+    const pad = ss(0.3);
+    HIT.push({ kind: 'crate', ref: i, x: x - s / 2 - pad, y: y - s / 2 - pad,
+               w: s + pad * 2, h: s + pad * 2, affordable: true });
+  }
 }
 
 /* ── pads and stations ─────────────────────────────────────── */
@@ -484,7 +552,7 @@ function drawUpgradeBubble(st, now) {
   const cost = stationCost(st.type, st.level);
   const can = World.money >= cost;
   const lift = can ? Math.sin(now * 0.005 + st.pad) * 2 : 0;
-  bubble(sx(p.x + ST_SIZE / 2), sy(p.y + ST_SIZE) + lift, money(cost), 'UPGRADE', can, 'upgrade', st.pad);
+  bubble(sx(p.x + ST_SIZE / 2), sy(p.y + ST_SIZE) + lift, money(cost), 'LV ' + (st.level + 1), can, 'upgrade', st.pad);
 }
 
 function drawBuildBubble(i, now) {

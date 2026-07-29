@@ -23,6 +23,11 @@ const World = {
   blueprints: 0,
   prestiges: 0,
 
+  crates: [],
+  crateTimer: 0,
+  boost: 0,              // seconds of 2x remaining
+  boostCd: 0,            // seconds until the boost is free again
+
   truckTimer: 0,
   lastSeen: 0,           // epoch ms, for offline earnings
 
@@ -30,7 +35,8 @@ const World = {
 };
 
 /* Events the UI hooks into so the simulation stays presentation-free. */
-const Events = { levelUp: null, paid: null, collected: null, built: null, upgraded: null };
+const Events = { levelUp: null, paid: null, lost: null, collected: null,
+                 built: null, upgraded: null, crate: null };
 
 /* ── derived numbers ───────────────────────────────────────── */
 const gLevel = id => World.globals[id] | 0;
@@ -43,8 +49,13 @@ const workerCount = () => 1 + gLevel('hire');
 const walkSpeed   = () => 2.6 * gEffect('boots');
 const priceMult   = () => gEffect('deal') * blueprintBonus(World.blueprints);
 const truckMult   = () => gEffect('truck');
-const truckGap    = () => Math.max(1.6, 9 / truckMult());
-const truckCap    = () => Math.floor(6 * truckMult()) + 4;
+const truckGap    = () => Math.max(1.2, 7 / truckMult());
+/* Orders stay small on purpose: a truck that fills fast pays often, which is
+   what makes the loop feel alive. Upgrades add bays and frequency instead. */
+const truckCap    = () => Math.min(10, 3 + Math.floor(gLevel('truck') / 2));
+/* More bays open as the shipping upgrade climbs, so the yard fills up. */
+const bayCount    = () => Math.min(BAYS.length, 1 + Math.floor(gLevel('truck') / 3));
+const boostMult   = () => (World.boost > 0 ? BOOST_MULT : 1);
 
 const padCenter = p => ({ x: p.x + ST_SIZE / 2, y: p.y + ST_SIZE / 2 });
 
@@ -56,6 +67,7 @@ function approachSpot(pad) {
   return { x: left ? p.x + ST_SIZE + 0.42 : p.x - 0.42, y: p.y + ST_SIZE * 0.55 };
 }
 const dockCenter = () => ({ x: DOCK.x + DOCK.w / 2, y: DOCK.y + DOCK.h / 2 });
+const bayCenter = i => ({ x: BAYS[i].x + BAY_W / 2, y: BAYS[i].y + BAY_H / 2 });
 
 const dockTotal = () => World.dock.store.reduce((a, b) => a + b, 0);
 
@@ -121,13 +133,18 @@ function syncWorkers() {
   const want = workerCount();
   while (World.workers.length < want) {
     World.workers.push({
-      x: IDLE_SPOT.x + (Math.random() - 0.5) * 1.4,
-      y: IDLE_SPOT.y + (Math.random() - 0.5) * 0.8,
+      x: IDLE_SPOT.x, y: IDLE_SPOT.y,
       tx: IDLE_SPOT.x, ty: IDLE_SPOT.y,
       job: null, carry: -1, bob: Math.random() * 6.28, face: 1,
+      idleOff: 0, off: 0,
     });
   }
   World.workers.length = want;
+  // Fan the crew out so they never pile up on one spot, idle or working.
+  World.workers.forEach((w, i) => {
+    w.idleOff = (i - (want - 1) / 2) * 0.62;
+    w.off = (i - (want - 1) / 2) * 0.3;
+  });
 }
 
 /* Where a station's output should go: the next tier if one is built,
@@ -175,7 +192,7 @@ function updateWorker(w, dt) {
       w.ty = IDLE_SPOT.y;
     } else {
       const c = approachSpot(w.job.from.pad);
-      w.tx = c.x; w.ty = c.y;
+      w.tx = c.x + w.off; w.ty = c.y + w.off;
       w.phase = 'pickup';
     }
   }
@@ -198,7 +215,8 @@ function updateWorker(w, dt) {
     w.phase = 'deliver';
     const d = w.job.dest;
     const c = d.kind === 'station' ? approachSpot(d.station.pad) : dockCenter();
-    w.tx = c.x; w.ty = c.y;
+    w.tx = c.x + w.off * (d.kind === 'station' ? 1 : 3.4);
+    w.ty = c.y + (d.kind === 'station' ? w.off : 0);
   } else if (w.phase === 'deliver') {
     const d = w.job.dest;
     if (d.kind === 'station') { d.station.in++; d.station.inRes--; }
@@ -227,31 +245,41 @@ function updateStation(s, dt) {
 }
 
 /* ── trucks ────────────────────────────────────────────────── */
+/* Every open bay holds its own customer, so the yard shows a queue of
+   people waiting on you rather than one lonely vehicle. */
 function updateTrucks(dt) {
-  if (!World.trucks.length) {
-    World.truckTimer += dt;
-    if (World.truckTimer >= truckGap()) {
+  const bays = bayCount();
+
+  World.truckTimer += dt;
+  if (World.truckTimer >= truckGap()) {
+    const free = World.trucks.length < bays
+      ? BAYS.findIndex((_, i) => i < bays && !World.trucks.some(t => t.bay === i))
+      : -1;
+    if (free >= 0) {
       World.truckTimer = 0;
+      const c = bayCenter(free);
       World.trucks.push({
-        x: DOCK.x + DOCK.w / 2, y: FLOOR_H + 2.2,
-        state: 'arriving', load: 0, cap: truckCap(), value: 0, wait: 0,
+        bay: free, x: c.x, y: FLOOR_H + 2.2,
+        state: 'arriving', load: 0, cap: truckCap(), value: 0,
+        patience: PATIENCE, mood: 1, idle: 0,
       });
     }
-    return;
   }
 
   for (let i = World.trucks.length - 1; i >= 0; i--) {
     const t = World.trucks[i];
-    const parkY = DOCK.y + DOCK.h + 0.35;
+    const parkY = bayCenter(t.bay).y;
 
     if (t.state === 'arriving') {
-      t.y -= 4.2 * dt;
+      t.y -= 5.5 * dt;
       if (t.y <= parkY) { t.y = parkY; t.state = 'loading'; }
     } else if (t.state === 'loading') {
-      t.wait += dt;
-      // Pull the most valuable goods on the dock first.
+      t.patience -= dt;
+      t.mood = Math.max(0, t.patience / PATIENCE);
+
+      // Pull the most valuable goods off the dock first.
       let moved = 0;
-      while (t.load < t.cap && moved < 1) {
+      while (t.load < t.cap && moved < 2) {
         let pick = -1;
         for (let p = PRODUCTS.length - 1; p >= 0; p--) if (World.dock.store[p] > 0) { pick = p; break; }
         if (pick < 0) break;
@@ -260,15 +288,21 @@ function updateTrucks(dt) {
         t.value += PRODUCTS[pick].value;
         moved++;
       }
-      // Leave when full, or after waiting a while with something aboard.
-      if (t.load >= t.cap || (t.wait > 6 && t.load > 0)) {
+      t.idle = moved ? 0 : t.idle + dt;
+
+      if (t.load >= t.cap) { payOut(t); t.state = 'leaving'; }
+      else if (t.load > 0 && t.idle > 4.5) {
+        // Nothing more is coming right now — take the partial load and pay,
+        // rather than blocking the bay while the queue backs up.
         payOut(t);
         t.state = 'leaving';
-      } else if (t.wait > 14 && t.load === 0) {
-        t.state = 'leaving';                        // nothing to haul, move along
+      } else if (t.patience <= 0) {
+        if (t.load > 0) payOut(t);
+        else if (Events.lost) Events.lost(t);
+        t.state = 'leaving';
       }
     } else {
-      t.y += 5.2 * dt;
+      t.y += 6.5 * dt;
       if (t.y > FLOOR_H + 2.5) World.trucks.splice(i, 1);
     }
   }
@@ -282,17 +316,59 @@ function payOut(t) {
   // Rate tracks money *earned*, not money picked up, so the readout and the
   // offline payout stay honest even while cash is sitting on the dock.
   World.earnAcc += cash;
-  dropCash(cash);
+  dropCash(cash, t.x, t.y);
   if (Events.paid) Events.paid(cash, t);
 }
 
+/* ── gift crates ───────────────────────────────────────────── */
+function updateCrates(dt) {
+  World.crateTimer += dt;
+  if (World.crateTimer >= CRATE_EVERY && World.crates.length < CRATE_MAX) {
+    World.crateTimer = 0;
+    // Drop it in the walking aisle, where nothing else is drawn.
+    World.crates.push({
+      x: 3.1 + Math.random() * 1.8,
+      y: 1.2 + Math.random() * 8.0,
+      pop: 0,
+    });
+  }
+  for (const c of World.crates) c.pop = Math.min(1, c.pop + dt * 4);
+}
+
+/* Opening one either pays a minute of income or starts a free boost. */
+function openCrate(i) {
+  const c = World.crates[i];
+  if (!c) return null;
+  World.crates.splice(i, 1);
+
+  const cashReward = Math.max(120, Math.floor(World.rate * 60));
+  const giveBoost = World.boost <= 0 && Math.random() < 0.45;
+  if (giveBoost) {
+    World.boost = BOOST_TIME;
+    if (Events.crate) Events.crate(c, { boost: BOOST_TIME });
+    return { boost: BOOST_TIME };
+  }
+  World.money += cashReward;
+  World.earned += cashReward;
+  if (Events.crate) Events.crate(c, { cash: cashReward });
+  return { cash: cashReward };
+}
+
+/* ── boost ─────────────────────────────────────────────────── */
+function startBoost() {
+  if (World.boostCd > 0 || World.boost > 0) return false;
+  World.boost = BOOST_TIME;
+  World.boostCd = BOOST_COOLDOWN;
+  return true;
+}
+
 /* ── cash piles ────────────────────────────────────────────── */
-function dropCash(amount) {
+function dropCash(amount, atX, atY) {
   const c = dockCenter();
   World.cash.push({
     amount,
-    x: c.x + (Math.random() - 0.5) * DOCK.w * 0.7,
-    y: c.y + (Math.random() - 0.5) * DOCK.h * 0.4,
+    x: atX ?? (c.x + (Math.random() - 0.5) * DOCK.w * 0.7),
+    y: (atY ?? c.y) - 0.55,
     age: 0, pop: 0,
   });
   // Never punish the player for not tapping — the oldest pile self-collects.
@@ -329,9 +405,15 @@ function addXp(n) {
 
 /* ── main step ─────────────────────────────────────────────── */
 function update(dt) {
-  for (const s of World.stations) if (s) updateStation(s, dt);
-  for (const w of World.workers) updateWorker(w, dt);
-  updateTrucks(dt);
+  if (World.boost > 0) World.boost = Math.max(0, World.boost - dt);
+  if (World.boostCd > 0) World.boostCd = Math.max(0, World.boostCd - dt);
+
+  // The boost speeds up the factory itself; timers and effects stay real-time.
+  const fdt = dt * boostMult();
+  for (const s of World.stations) if (s) updateStation(s, fdt);
+  for (const w of World.workers) updateWorker(w, fdt);
+  updateTrucks(fdt);
+  updateCrates(dt);
 
   for (let i = World.cash.length - 1; i >= 0; i--) {
     const c = World.cash[i];
@@ -441,6 +523,10 @@ function newGame() {
   World.globals = {};
   World.autocollect = false;
   World.truckTimer = 0;
+  World.crates.length = 0;
+  World.crateTimer = 0;
+  World.boost = 0;
+  World.boostCd = 0;
   World.rate = 0;
   World.earnAcc = 0;
   World.earnTime = 0;

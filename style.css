@@ -197,14 +197,8 @@ html, body {
 }
 
 /* ── Side buttons ────────────────────────────────────────── */
-#side {
-  position:fixed; right:10px;
-  bottom:calc(var(--safe-b) + 112px);
-  z-index:10;
-  display:flex; flex-direction:column; gap:10px;
-}
 .round {
-  position:relative;
+  position:relative; flex:0 0 auto;
   width:50px; height:50px; border-radius:50%;
   border:2px solid #fff;
   background:var(--card);
@@ -231,28 +225,52 @@ html, body {
 #btn-rotate.spin svg { animation:spin .3s ease; }
 @keyframes spin { from{transform:rotate(0)} to{transform:rotate(90deg)} }
 
-/* ── Collect-all button ──────────────────────────────────── */
-.collect {
-  position:fixed; left:50%;
-  bottom:calc(var(--safe-b) + 14px);
-  transform:translateX(-50%);
+/* ── Bottom bar ──────────────────────────────────────────── */
+#bottombar {
+  position:fixed; left:0; right:0;
+  bottom:calc(var(--safe-b) + 10px);
   z-index:10;
+  display:flex; align-items:center; justify-content:center; gap:9px;
+  padding:0 12px;
+  pointer-events:none;
+}
+#bottombar > * { pointer-events:auto; }
+
+.boost {
   border:2px solid #fff; border-radius:999px;
-  padding:13px 26px;
+  padding:13px 20px;
+  font-family:inherit; font-size:14px; font-weight:900;
+  color:#fff;
+  background:linear-gradient(180deg,#8fd4ff,var(--sky));
+  box-shadow:0 5px 0 var(--sky-d), 0 8px 18px rgba(43,156,196,.32);
+  text-shadow:0 2px 0 rgba(0,0,0,.15);
+  white-space:nowrap;
+  transition:transform .07s, box-shadow .07s, filter .2s;
+}
+.boost:active { transform:translateY(5px); box-shadow:0 0 0 var(--sky-d); }
+.boost.cooling { filter:grayscale(.75) brightness(.95); box-shadow:0 5px 0 #b9ab93; }
+.boost.active {
+  background:linear-gradient(180deg,#ffe07a,var(--gold));
+  box-shadow:0 5px 0 var(--gold-d), 0 8px 22px rgba(255,201,60,.5);
+  animation:boostGlow .9s ease-in-out infinite;
+}
+@keyframes boostGlow { 0%,100%{transform:scale(1)} 50%{transform:scale(1.05)} }
+
+.collect {
+  border:2px solid #fff; border-radius:999px;
+  padding:13px 22px;
   font-family:inherit; font-size:15px; font-weight:900;
   color:#fff;
   background:linear-gradient(180deg,#5ce0ad,var(--mint));
   box-shadow:0 5px 0 var(--mint-d), 0 8px 20px rgba(38,163,123,.35);
   text-shadow:0 2px 0 rgba(0,0,0,.15);
+  white-space:nowrap;
   transition:transform .07s, box-shadow .07s, opacity .2s;
   animation:collectPulse 1.8s ease-in-out infinite;
 }
-.collect:active { transform:translateX(-50%) translateY(5px); box-shadow:0 0 0 var(--mint-d); }
-.collect.hidden { opacity:0; pointer-events:none; }
-@keyframes collectPulse {
-  0%,100% { transform:translateX(-50%) scale(1); }
-  50%     { transform:translateX(-50%) scale(1.05); }
-}
+.collect:active { transform:translateY(5px); box-shadow:0 0 0 var(--mint-d); }
+.collect.hidden { display:none; }
+@keyframes collectPulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.05)} }
 
 /* ── Toast ───────────────────────────────────────────────── */
 #toast {

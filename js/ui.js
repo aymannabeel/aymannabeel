@@ -80,6 +80,18 @@ function updateHUD() {
 
   el('badge-shop').classList.toggle('alert', shopHasSomething());
   el('btn-collect').classList.toggle('hidden', World.cash.length < 2 || World.autocollect);
+
+  const boost = el('btn-boost');
+  if (World.boost > 0) {
+    boost.textContent = `⚡ 2× · ${Math.ceil(World.boost)}s`;
+    boost.className = 'boost active';
+  } else if (World.boostCd > 0) {
+    boost.textContent = `⚡ ${Math.ceil(World.boostCd)}s`;
+    boost.className = 'boost cooling';
+  } else {
+    boost.textContent = '⚡ 2× SPEED';
+    boost.className = 'boost';
+  }
 }
 
 function shopHasSomething() {
@@ -207,6 +219,14 @@ function initUI() {
     if (UI.sound) beep(660, 0.06);
   });
 
+  el('btn-boost').addEventListener('click', () => {
+    if (!startBoost()) { beep(150, 0.08, 'sawtooth', 0.05); return; }
+    banner('2× SPEED', `${BOOST_TIME} seconds of overtime`);
+    chime([620, 830, 1100]);
+    buzz(20);
+    confetti(FLOOR_W / 2, FLOOR_H * 0.5, 18);
+  });
+
   el('btn-collect').addEventListener('click', () => {
     const c = dockCenter();
     const total = collectAllCash();
@@ -237,6 +257,24 @@ function initUI() {
   Events.paid = (cash, truck) => {
     beep(560, 0.06, 'sine', 0.05);
     coinBurst(truck.x, truck.y - 0.6, 5);
+  };
+
+  Events.lost = truck => {
+    // A customer left empty-handed — worth noticing, not worth punishing.
+    beep(210, 0.12, 'sawtooth', 0.04);
+    addPop('😠', truck.x, truck.y - 0.7, COL.coral);
+  };
+
+  Events.crate = (crate, reward) => {
+    confetti(crate.x, crate.y, 22);
+    chime([700, 940, 1250]);
+    buzz([10, 30, 14]);
+    if (reward.cash) {
+      coinBurst(crate.x, crate.y, 10);
+      addPop('+' + money(reward.cash), crate.x, crate.y - 0.3, COL.mintDark, true);
+    } else {
+      addPop('2× SPEED!', crate.x, crate.y - 0.3, COL.sky, true);
+    }
   };
 
   Events.collected = c => {
@@ -282,6 +320,8 @@ const TUTORIAL = [
     done: () => World.stations.some(s => s && s.type === 1) },
   { text: 'Open the <b>Shop</b> 🛒 and hire a second worker.',
     done: () => gLevel('hire') > 0 },
+  { text: 'Hold an upgrade bubble to buy it over and over.',
+    done: () => World.stations.some(s => s && s.level >= 5) },
 ];
 let tutorialStep = 0;
 

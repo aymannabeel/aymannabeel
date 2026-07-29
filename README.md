@@ -34,10 +34,20 @@ dock — so unlocking a tier upgrades your entire business at once.
 | Thing | What it does |
 | --- | --- |
 | Cash on the dock | Collects it (or buy the **Cash Magnet** to automate) |
-| Green bubble under a machine | Upgrades that machine — speed and tray size |
+| Green bubble under a machine | Upgrades it — **hold to buy over and over** |
 | Gold bubble on an empty pad | Builds the next machine |
-| 🛒 Shop | Hire workers, faster boots, bigger trucks, better prices |
+| 🎁 Crate on the floor | Opens for a cash bonus or a free 2× boost |
+| ⚡ 2× Speed | Doubles the whole factory for 30s, then cools down |
+| 🛒 Shop | Hire workers, faster boots, more truck bays, better prices |
 | New Factory tab | Prestige: reset for permanent **Blueprints** (+25% income each) |
+
+## The yard
+
+Up to three trucks wait at once, each with its own order and a mood face that
+sours as it waits. A truck leaves the moment it is full, or once the goods stop
+coming — so bays turn over fast and payouts keep landing. Let one wait too long
+with nothing to load and it pulls away annoyed. More bays open as you upgrade
+shipping.
 
 Locked pads show the level they need. Levels come from XP, and XP comes from
 shipping — so deeper production levels you faster than raw volume.
