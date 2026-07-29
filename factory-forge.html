@@ -243,16 +243,18 @@ html, body {
   position:fixed; left:0; right:0;
   bottom:calc(var(--safe-b) + 10px);
   z-index:10;
-  display:flex; align-items:center; justify-content:center; gap:9px;
-  padding:0 12px;
+  display:flex; align-items:center; justify-content:center; gap:7px;
+  padding:0 8px;
   pointer-events:none;
 }
 #bottombar > * { pointer-events:auto; }
 
 .boost {
+  /* Both pills must shrink rather than push the round buttons off-screen. */
+  flex:0 1 auto; min-width:0;
   border:2px solid #fff; border-radius:999px;
-  padding:13px 20px;
-  font-family:inherit; font-size:14px; font-weight:900;
+  padding:13px 15px;
+  font-family:inherit; font-size:13.5px; font-weight:900;
   color:#fff;
   background:linear-gradient(180deg,#8fd4ff,var(--sky));
   box-shadow:0 5px 0 var(--sky-d), 0 8px 18px rgba(43,156,196,.32);
@@ -270,14 +272,15 @@ html, body {
 @keyframes boostGlow { 0%,100%{transform:scale(1)} 50%{transform:scale(1.05)} }
 
 .collect {
+  flex:0 1 auto; min-width:0;
   border:2px solid #fff; border-radius:999px;
-  padding:13px 22px;
+  padding:13px 16px;
   font-family:inherit; font-size:15px; font-weight:900;
-  color:#fff;
+  color:#fff; font-size:13.5px;
   background:linear-gradient(180deg,#5ce0ad,var(--mint));
   box-shadow:0 5px 0 var(--mint-d), 0 8px 20px rgba(38,163,123,.35);
   text-shadow:0 2px 0 rgba(0,0,0,.15);
-  white-space:nowrap;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   transition:transform .07s, box-shadow .07s, opacity .2s;
   animation:collectPulse 1.8s ease-in-out infinite;
 }
@@ -530,7 +533,7 @@ html, body {
    own products, machines and palette — the long-run progression. */
 
 const BASE_VALUES = [8, 38, 175, 850];       // per stage, before the venue scale
-const ST_TIME     = [2.4, 2.8, 3.2, 3.6];
+const ST_TIME     = [1.9, 2.8, 3.2, 3.6];   // the first machine is quick, to open fast
 const ST_UPBASE   = [90, 700, 18000, 420000];
 
 const VENUES = [
@@ -667,8 +670,9 @@ const GLOBALS = [
     desc: 'Another pair of hands on the floor',
     label: n => `${n + 1} worker${n ? 's' : ''}` },
   { id: 'boots', name: 'Fast Boots',   icon: '👟', base: 500,  growth: 1.65,
-    desc: 'Workers move quicker',
-    effect: n => 1 + n * 0.16, label: n => `+${Math.round(n * 16)}% walk speed` },
+    desc: 'Workers move quicker, and carry one more every 4 levels',
+    effect: n => 1 + n * 0.16,
+    label: n => `+${Math.round(n * 16)}% speed · carries ${2 + Math.floor(n / 4)}` },
   { id: 'truck', name: 'Bigger Trucks', icon: '🚚', base: 1800, growth: 1.8,
     desc: 'Trucks arrive sooner and haul more',
     effect: n => 1 + n * 0.2,  label: n => `+${Math.round(n * 20)}% shipping` },
@@ -684,13 +688,22 @@ const autocollectCost = () => Math.floor(AUTOCOLLECT_BASE * venueScale());
 const AUTOCOLLECT_LEVEL = 6;
 
 /* Station upgrades follow a classic idle curve — always affordable soon. */
+/* Every 10th level is a milestone that doubles the machine outright, so there
+   is always a target worth saving for instead of a flat trickle. */
+const MILESTONE_EVERY = 10;
+const milestoneMult = level => Math.pow(2, Math.floor(level / MILESTONE_EVERY));
+const milestoneCount = level => Math.floor(level / MILESTONE_EVERY);
+const isMilestone = level => level > 0 && level % MILESTONE_EVERY === 0;
+const toMilestone = level => MILESTONE_EVERY - (level % MILESTONE_EVERY);
+
 const stationCost = (type, level) => Math.floor(STATIONS[type].upBase * Math.pow(1.19, level - 1));
 const padCost = i => Math.round(PADS[i].cost * venueScale());
-const stationTime = (type, level) => STATIONS[type].time / (1 + (level - 1) * 0.09);
+const stationTime = (type, level) =>
+  STATIONS[type].time / ((1 + (level - 1) * 0.09) * milestoneMult(level));
 const stationCap  = level => 3 + Math.floor((level - 1) / 4);
 
 /* ── Levels ────────────────────────────────────────────────── */
-const xpForLevel = n => Math.floor(140 * Math.pow(1.52, n - 1));
+const xpForLevel = n => Math.floor(45 * Math.pow(1.5, n - 1));
 
 /* ── Prestige ──────────────────────────────────────────────── */
 const PRESTIGE_AT = 750000;
@@ -755,7 +768,7 @@ const World = {
 
 /* Events the UI hooks into so the simulation stays presentation-free. */
 const Events = { levelUp: null, paid: null, lost: null, collected: null,
-                 built: null, upgraded: null, crate: null };
+                 built: null, upgraded: null, milestone: null, crate: null };
 
 /* ── derived numbers ───────────────────────────────────────── */
 const gLevel = id => World.globals[id] | 0;
@@ -766,9 +779,12 @@ function gEffect(id) {
 
 const workerCount = () => 1 + gLevel('hire');
 const walkSpeed   = () => 2.6 * gEffect('boots');
+/* A worker hauls a stack, not a single item — one item per round trip across
+   the whole floor is what made the opening drag. */
+const carryCap    = () => 2 + Math.floor(gLevel('boots') / 4);
 const priceMult   = () => gEffect('deal') * blueprintBonus(World.blueprints);
 const truckMult   = () => gEffect('truck');
-const truckGap    = () => Math.max(1.2, 7 / truckMult());
+const truckGap    = () => Math.max(1.2, 4.5 / truckMult());
 /* Orders stay small on purpose: a truck that fills fast pays often, which is
    what makes the loop feel alive. Upgrades add bays and frequency instead. */
 const truckCap    = () => Math.min(10, 3 + Math.floor(gLevel('truck') / 2));
@@ -822,7 +838,11 @@ function upgradeStation(i) {
   if (World.money < cost) return false;
   World.money -= cost;
   s.level++;
-  if (Events.upgraded) Events.upgraded(s);
+  if (isMilestone(s.level)) {
+    if (Events.milestone) Events.milestone(s);
+  } else if (Events.upgraded) {
+    Events.upgraded(s);
+  }
   return true;
 }
 
@@ -854,7 +874,7 @@ function syncWorkers() {
     World.workers.push({
       x: IDLE_SPOT.x, y: IDLE_SPOT.y,
       tx: IDLE_SPOT.x, ty: IDLE_SPOT.y,
-      job: null, carry: -1, bob: Math.random() * 6.28, face: 1,
+      job: null, carry: -1, carryN: 0, bob: Math.random() * 6.28, face: 1,
       idleOff: 0, off: 0,
     });
   }
@@ -886,15 +906,22 @@ function destinationFor(s) {
 
 /* Deepest-first, so finished goods clear before raw ones pile up. */
 function findJob() {
+  const cap = carryCap();
   for (let type = STATIONS.length - 1; type >= 0; type--) {
     for (const s of World.stations) {
       if (!s || s.type !== type) continue;
-      if (s.out - s.outRes <= 0) continue;
+      const available = s.out - s.outRes;
+      if (available <= 0) continue;
       const dest = destinationFor(s);
       if (!dest) continue;
-      s.outRes++;
-      if (dest.kind === 'station') dest.station.inRes++;
-      return { from: s, dest };
+      const room = dest.kind === 'station'
+        ? stationCap(dest.station.level) - (dest.station.in + dest.station.inRes)
+        : World.dock.cap - dockTotal();
+      const take = Math.min(cap, available, room);
+      if (take <= 0) continue;
+      s.outRes += take;
+      if (dest.kind === 'station') dest.station.inRes += take;
+      return { from: s, dest, take };
     }
   }
   return null;
@@ -929,8 +956,10 @@ function updateWorker(w, dt) {
 
   if (w.phase === 'pickup') {
     const s = w.job.from;
-    s.out--; s.outRes--;
+    const n = w.job.take;
+    s.out -= n; s.outRes -= n;
     w.carry = s.type;                     // carrying PRODUCTS[s.type]
+    w.carryN = n;
     w.phase = 'deliver';
     const d = w.job.dest;
     const c = d.kind === 'station' ? approachSpot(d.station.pad) : dockCenter();
@@ -938,9 +967,11 @@ function updateWorker(w, dt) {
     w.ty = c.y + (d.kind === 'station' ? w.off : 0);
   } else if (w.phase === 'deliver') {
     const d = w.job.dest;
-    if (d.kind === 'station') { d.station.in++; d.station.inRes--; }
-    else World.dock.store[w.carry]++;
+    const n = w.carryN;
+    if (d.kind === 'station') { d.station.in += n; d.station.inRes -= n; }
+    else World.dock.store[w.carry] += n;
     w.carry = -1;
+    w.carryN = 0;
     w.job = null;
     w.phase = null;
   }
@@ -1256,6 +1287,13 @@ function newGame(venueIndex) {
   World.earnTime = 0;
   buildStation(0);                      // the first drill is free
   World.money = 250;
+  // A truck is already parked and waiting, so the very first thing you see is
+  // a customer to serve rather than an empty yard.
+  const c0 = bayCenter(0);
+  World.trucks.push({
+    bay: 0, x: c0.x, y: c0.y, state: 'loading',
+    load: 0, cap: truckCap(), value: 0, patience: PATIENCE, mood: 1, idle: 0,
+  });
   syncWorkers();
 }
 </script>
@@ -1773,6 +1811,21 @@ function drawStation(st, now) {
   ctx.font = `900 ${Math.round(s * 0.13)}px ${FONT}`;
   ctx.fillText('Lv ' + st.level, x + s - lw / 2 - s * 0.11, y + s * 0.2);
 
+  // A star per doubling earned, so the machine wears its history.
+  const stars = milestoneCount(st.level);
+  if (stars > 0) {
+    ctx.font = `${Math.round(s * 0.15)}px ${FONT}`;
+    const shown = Math.min(stars, 4);
+    for (let i = 0; i < shown; i++) {
+      ctx.fillText('★', x + s * 0.2 + i * s * 0.14, y + s * 0.72);
+    }
+    if (stars > 4) {
+      ctx.fillStyle = COL.ink;
+      ctx.font = `900 ${Math.round(s * 0.13)}px ${FONT}`;
+      ctx.fillText('+' + (stars - 4), x + s * 0.2 + 4 * s * 0.14, y + s * 0.72);
+    }
+  }
+
   ctx.textAlign = 'start';
   ctx.textBaseline = 'alphabetic';
 }
@@ -1817,7 +1870,11 @@ function drawUpgradeBubble(st, now) {
   const cost = stationCost(st.type, st.level);
   const can = World.money >= cost;
   const lift = can ? Math.sin(now * 0.005 + st.pad) * 2 : 0;
-  bubble(sx(p.x + ST_SIZE / 2), sy(p.y + ST_SIZE) + lift, money(cost), 'LV ' + (st.level + 1), can, 'upgrade', st.pad);
+  const next = st.level + 1;
+  const star = isMilestone(next);
+  bubble(sx(p.x + ST_SIZE / 2), sy(p.y + ST_SIZE) + lift,
+    money(cost), star ? '★ 2× SPEED' : 'LV ' + next, can, 'upgrade', st.pad,
+    star ? COL.gold : null);
 }
 
 function drawBuildBubble(i, now) {
@@ -1909,7 +1966,12 @@ function drawWorker(w, now) {
   ctx.beginPath(); ctx.arc(x + w.face * s * 0.07 - s * 0.05, hy + s * 0.06, s * 0.035, 0, 6.2832); ctx.fill();
   ctx.beginPath(); ctx.arc(x + w.face * s * 0.07 + s * 0.06, hy + s * 0.06, s * 0.035, 0, 6.2832); ctx.fill();
 
-  if (w.carry >= 0) drawProduct(x, y - s * 0.85 - bob, s * 0.26, w.carry);
+  if (w.carry >= 0) {
+    // Stack what they are hauling, so a loaded worker reads at a glance.
+    for (let i = 0; i < Math.min(w.carryN, 4); i++) {
+      drawProduct(x, y - s * 0.85 - bob - i * s * 0.22, s * 0.26, w.carry);
+    }
+  }
   ctx.lineCap = 'butt';
 }
 
@@ -2098,7 +2160,8 @@ function row(o) {
 }
 
 function upgradesHTML() {
-  let h = '<p class="hint">Upgrade individual machines by tapping the bubbles on the floor. These boost the whole factory.</p>';
+  let h = '<p class="hint">Tap a bubble on the floor to upgrade that machine — hold to buy repeatedly. Every ' +
+          MILESTONE_EVERY + 'th level doubles it outright. The upgrades below boost the whole factory.</p>';
   for (const g of GLOBALS) {
     const n = gLevel(g.id);
     const maxed = g.max !== undefined && n >= g.max;
@@ -2270,6 +2333,17 @@ function initUI() {
     chime([520, 700, 940]);
     const p = PADS[st.pad];
     confetti(p.x + ST_SIZE / 2, p.y + ST_SIZE / 2, 18);
+  };
+
+  Events.milestone = st => {
+    // A doubling deserves more than the usual blip.
+    const p = PADS[st.pad];
+    banner('2× ' + STATIONS[st.type].name.toUpperCase(), `Level ${st.level} milestone`);
+    Cam.shake = 14;
+    chime([700, 940, 1250]);
+    buzz([12, 40, 18]);
+    confetti(p.x + ST_SIZE / 2, p.y + ST_SIZE / 2, 20);
+    addPop('★ 2× SPEED', p.x + ST_SIZE / 2, p.y, COL.gold, true);
   };
 
   Events.upgraded = st => {

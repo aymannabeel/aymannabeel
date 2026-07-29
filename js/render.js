@@ -510,6 +510,21 @@ function drawStation(st, now) {
   ctx.font = `900 ${Math.round(s * 0.13)}px ${FONT}`;
   ctx.fillText('Lv ' + st.level, x + s - lw / 2 - s * 0.11, y + s * 0.2);
 
+  // A star per doubling earned, so the machine wears its history.
+  const stars = milestoneCount(st.level);
+  if (stars > 0) {
+    ctx.font = `${Math.round(s * 0.15)}px ${FONT}`;
+    const shown = Math.min(stars, 4);
+    for (let i = 0; i < shown; i++) {
+      ctx.fillText('★', x + s * 0.2 + i * s * 0.14, y + s * 0.72);
+    }
+    if (stars > 4) {
+      ctx.fillStyle = COL.ink;
+      ctx.font = `900 ${Math.round(s * 0.13)}px ${FONT}`;
+      ctx.fillText('+' + (stars - 4), x + s * 0.2 + 4 * s * 0.14, y + s * 0.72);
+    }
+  }
+
   ctx.textAlign = 'start';
   ctx.textBaseline = 'alphabetic';
 }
@@ -554,7 +569,11 @@ function drawUpgradeBubble(st, now) {
   const cost = stationCost(st.type, st.level);
   const can = World.money >= cost;
   const lift = can ? Math.sin(now * 0.005 + st.pad) * 2 : 0;
-  bubble(sx(p.x + ST_SIZE / 2), sy(p.y + ST_SIZE) + lift, money(cost), 'LV ' + (st.level + 1), can, 'upgrade', st.pad);
+  const next = st.level + 1;
+  const star = isMilestone(next);
+  bubble(sx(p.x + ST_SIZE / 2), sy(p.y + ST_SIZE) + lift,
+    money(cost), star ? '★ 2× SPEED' : 'LV ' + next, can, 'upgrade', st.pad,
+    star ? COL.gold : null);
 }
 
 function drawBuildBubble(i, now) {
@@ -646,7 +665,12 @@ function drawWorker(w, now) {
   ctx.beginPath(); ctx.arc(x + w.face * s * 0.07 - s * 0.05, hy + s * 0.06, s * 0.035, 0, 6.2832); ctx.fill();
   ctx.beginPath(); ctx.arc(x + w.face * s * 0.07 + s * 0.06, hy + s * 0.06, s * 0.035, 0, 6.2832); ctx.fill();
 
-  if (w.carry >= 0) drawProduct(x, y - s * 0.85 - bob, s * 0.26, w.carry);
+  if (w.carry >= 0) {
+    // Stack what they are hauling, so a loaded worker reads at a glance.
+    for (let i = 0; i < Math.min(w.carryN, 4); i++) {
+      drawProduct(x, y - s * 0.85 - bob - i * s * 0.22, s * 0.26, w.carry);
+    }
+  }
   ctx.lineCap = 'butt';
 }
 

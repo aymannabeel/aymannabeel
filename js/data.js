@@ -8,7 +8,7 @@
    own products, machines and palette — the long-run progression. */
 
 const BASE_VALUES = [8, 38, 175, 850];       // per stage, before the venue scale
-const ST_TIME     = [2.4, 2.8, 3.2, 3.6];
+const ST_TIME     = [1.9, 2.8, 3.2, 3.6];   // the first machine is quick, to open fast
 const ST_UPBASE   = [90, 700, 18000, 420000];
 
 const VENUES = [
@@ -145,8 +145,9 @@ const GLOBALS = [
     desc: 'Another pair of hands on the floor',
     label: n => `${n + 1} worker${n ? 's' : ''}` },
   { id: 'boots', name: 'Fast Boots',   icon: '👟', base: 500,  growth: 1.65,
-    desc: 'Workers move quicker',
-    effect: n => 1 + n * 0.16, label: n => `+${Math.round(n * 16)}% walk speed` },
+    desc: 'Workers move quicker, and carry one more every 4 levels',
+    effect: n => 1 + n * 0.16,
+    label: n => `+${Math.round(n * 16)}% speed · carries ${2 + Math.floor(n / 4)}` },
   { id: 'truck', name: 'Bigger Trucks', icon: '🚚', base: 1800, growth: 1.8,
     desc: 'Trucks arrive sooner and haul more',
     effect: n => 1 + n * 0.2,  label: n => `+${Math.round(n * 20)}% shipping` },
@@ -162,13 +163,22 @@ const autocollectCost = () => Math.floor(AUTOCOLLECT_BASE * venueScale());
 const AUTOCOLLECT_LEVEL = 6;
 
 /* Station upgrades follow a classic idle curve — always affordable soon. */
+/* Every 10th level is a milestone that doubles the machine outright, so there
+   is always a target worth saving for instead of a flat trickle. */
+const MILESTONE_EVERY = 10;
+const milestoneMult = level => Math.pow(2, Math.floor(level / MILESTONE_EVERY));
+const milestoneCount = level => Math.floor(level / MILESTONE_EVERY);
+const isMilestone = level => level > 0 && level % MILESTONE_EVERY === 0;
+const toMilestone = level => MILESTONE_EVERY - (level % MILESTONE_EVERY);
+
 const stationCost = (type, level) => Math.floor(STATIONS[type].upBase * Math.pow(1.19, level - 1));
 const padCost = i => Math.round(PADS[i].cost * venueScale());
-const stationTime = (type, level) => STATIONS[type].time / (1 + (level - 1) * 0.09);
+const stationTime = (type, level) =>
+  STATIONS[type].time / ((1 + (level - 1) * 0.09) * milestoneMult(level));
 const stationCap  = level => 3 + Math.floor((level - 1) / 4);
 
 /* ── Levels ────────────────────────────────────────────────── */
-const xpForLevel = n => Math.floor(140 * Math.pow(1.52, n - 1));
+const xpForLevel = n => Math.floor(45 * Math.pow(1.5, n - 1));
 
 /* ── Prestige ──────────────────────────────────────────────── */
 const PRESTIGE_AT = 750000;

@@ -131,7 +131,8 @@ function row(o) {
 }
 
 function upgradesHTML() {
-  let h = '<p class="hint">Upgrade individual machines by tapping the bubbles on the floor. These boost the whole factory.</p>';
+  let h = '<p class="hint">Tap a bubble on the floor to upgrade that machine — hold to buy repeatedly. Every ' +
+          MILESTONE_EVERY + 'th level doubles it outright. The upgrades below boost the whole factory.</p>';
   for (const g of GLOBALS) {
     const n = gLevel(g.id);
     const maxed = g.max !== undefined && n >= g.max;
@@ -303,6 +304,17 @@ function initUI() {
     chime([520, 700, 940]);
     const p = PADS[st.pad];
     confetti(p.x + ST_SIZE / 2, p.y + ST_SIZE / 2, 18);
+  };
+
+  Events.milestone = st => {
+    // A doubling deserves more than the usual blip.
+    const p = PADS[st.pad];
+    banner('2× ' + STATIONS[st.type].name.toUpperCase(), `Level ${st.level} milestone`);
+    Cam.shake = 14;
+    chime([700, 940, 1250]);
+    buzz([12, 40, 18]);
+    confetti(p.x + ST_SIZE / 2, p.y + ST_SIZE / 2, 20);
+    addPop('★ 2× SPEED', p.x + ST_SIZE / 2, p.y, COL.gold, true);
   };
 
   Events.upgraded = st => {

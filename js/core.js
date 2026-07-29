@@ -37,7 +37,7 @@ const World = {
 
 /* Events the UI hooks into so the simulation stays presentation-free. */
 const Events = { levelUp: null, paid: null, lost: null, collected: null,
-                 built: null, upgraded: null, crate: null };
+                 built: null, upgraded: null, milestone: null, crate: null };
 
 /* ── derived numbers ───────────────────────────────────────── */
 const gLevel = id => World.globals[id] | 0;
@@ -48,9 +48,12 @@ function gEffect(id) {
 
 const workerCount = () => 1 + gLevel('hire');
 const walkSpeed   = () => 2.6 * gEffect('boots');
+/* A worker hauls a stack, not a single item — one item per round trip across
+   the whole floor is what made the opening drag. */
+const carryCap    = () => 2 + Math.floor(gLevel('boots') / 4);
 const priceMult   = () => gEffect('deal') * blueprintBonus(World.blueprints);
 const truckMult   = () => gEffect('truck');
-const truckGap    = () => Math.max(1.2, 7 / truckMult());
+const truckGap    = () => Math.max(1.2, 4.5 / truckMult());
 /* Orders stay small on purpose: a truck that fills fast pays often, which is
    what makes the loop feel alive. Upgrades add bays and frequency instead. */
 const truckCap    = () => Math.min(10, 3 + Math.floor(gLevel('truck') / 2));
@@ -104,7 +107,11 @@ function upgradeStation(i) {
   if (World.money < cost) return false;
   World.money -= cost;
   s.level++;
-  if (Events.upgraded) Events.upgraded(s);
+  if (isMilestone(s.level)) {
+    if (Events.milestone) Events.milestone(s);
+  } else if (Events.upgraded) {
+    Events.upgraded(s);
+  }
   return true;
 }
 
@@ -136,7 +143,7 @@ function syncWorkers() {
     World.workers.push({
       x: IDLE_SPOT.x, y: IDLE_SPOT.y,
       tx: IDLE_SPOT.x, ty: IDLE_SPOT.y,
-      job: null, carry: -1, bob: Math.random() * 6.28, face: 1,
+      job: null, carry: -1, carryN: 0, bob: Math.random() * 6.28, face: 1,
       idleOff: 0, off: 0,
     });
   }
@@ -168,15 +175,22 @@ function destinationFor(s) {
 
 /* Deepest-first, so finished goods clear before raw ones pile up. */
 function findJob() {
+  const cap = carryCap();
   for (let type = STATIONS.length - 1; type >= 0; type--) {
     for (const s of World.stations) {
       if (!s || s.type !== type) continue;
-      if (s.out - s.outRes <= 0) continue;
+      const available = s.out - s.outRes;
+      if (available <= 0) continue;
       const dest = destinationFor(s);
       if (!dest) continue;
-      s.outRes++;
-      if (dest.kind === 'station') dest.station.inRes++;
-      return { from: s, dest };
+      const room = dest.kind === 'station'
+        ? stationCap(dest.station.level) - (dest.station.in + dest.station.inRes)
+        : World.dock.cap - dockTotal();
+      const take = Math.min(cap, available, room);
+      if (take <= 0) continue;
+      s.outRes += take;
+      if (dest.kind === 'station') dest.station.inRes += take;
+      return { from: s, dest, take };
     }
   }
   return null;
@@ -211,8 +225,10 @@ function updateWorker(w, dt) {
 
   if (w.phase === 'pickup') {
     const s = w.job.from;
-    s.out--; s.outRes--;
+    const n = w.job.take;
+    s.out -= n; s.outRes -= n;
     w.carry = s.type;                     // carrying PRODUCTS[s.type]
+    w.carryN = n;
     w.phase = 'deliver';
     const d = w.job.dest;
     const c = d.kind === 'station' ? approachSpot(d.station.pad) : dockCenter();
@@ -220,9 +236,11 @@ function updateWorker(w, dt) {
     w.ty = c.y + (d.kind === 'station' ? w.off : 0);
   } else if (w.phase === 'deliver') {
     const d = w.job.dest;
-    if (d.kind === 'station') { d.station.in++; d.station.inRes--; }
-    else World.dock.store[w.carry]++;
+    const n = w.carryN;
+    if (d.kind === 'station') { d.station.in += n; d.station.inRes -= n; }
+    else World.dock.store[w.carry] += n;
     w.carry = -1;
+    w.carryN = 0;
     w.job = null;
     w.phase = null;
   }
@@ -538,5 +556,12 @@ function newGame(venueIndex) {
   World.earnTime = 0;
   buildStation(0);                      // the first drill is free
   World.money = 250;
+  // A truck is already parked and waiting, so the very first thing you see is
+  // a customer to serve rather than an empty yard.
+  const c0 = bayCenter(0);
+  World.trucks.push({
+    bay: 0, x: c0.x, y: c0.y, state: 'loading',
+    load: 0, cap: truckCap(), value: 0, patience: PATIENCE, mood: 1, idle: 0,
+  });
   syncWorkers();
 }
