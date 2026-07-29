@@ -76,7 +76,8 @@ function updateHUD() {
   }
   const need = xpForLevel(World.level);
   el('xpfill').style.width = Math.min(100, (World.xp / need) * 100) + '%';
-  el('xptext').textContent = `${venue().name} · ${fmt(World.xp)} / ${fmt(need)} XP`;
+  el('xptext').textContent =
+    `${venue().name} ${(World.venue | 0) + 1}/${VENUES.length} · ${fmt(World.xp)} / ${fmt(need)} XP`;
 
   el('badge-shop').classList.toggle('alert', shopHasSomething());
   el('btn-collect').classList.toggle('hidden', World.cash.length < 2 || World.autocollect);
@@ -112,7 +113,9 @@ function renderSheet() {
   if (!UI.sheet) return;
   for (const t of document.querySelectorAll('.tab')) t.classList.toggle('on', t.dataset.tab === UI.tab);
   const body = el('sheet-body');
-  body.innerHTML = UI.tab === 'upgrades' ? upgradesHTML() : prestigeHTML();
+  body.innerHTML = UI.tab === 'upgrades' ? upgradesHTML()
+                 : UI.tab === 'ladder'   ? ladderHTML()
+                 : prestigeHTML();
   for (const btn of body.querySelectorAll('[data-buy]')) {
     btn.addEventListener('click', () => onBuy(btn.dataset.buy, btn.dataset.id));
   }
@@ -158,6 +161,24 @@ function upgradesHTML() {
   return h;
 }
 
+/* The whole road ahead, so the run has a visible horizon. */
+function ladderHTML() {
+  const here = World.venue | 0;
+  let h = `<p class="hint">Factory ${here + 1} of ${VENUES.length}. Each move retools everything and multiplies what your goods are worth.</p>`;
+  VENUES.forEach((v, i) => {
+    const state = i < here ? 'done' : i === here ? 'here' : 'ahead';
+    const mark = i < here ? '✓' : i === here ? '▶' : '🔒';
+    h += `<div class="lad ${state}">
+        <div class="lad-mark">${mark}</div>
+        <div class="lad-main">
+          <div class="lad-name">${v.name}<span class="lad-mult">×${fmt(v.scale)}</span></div>
+          <div class="lad-chain">${v.products.map(p => p.name).join(' → ')}</div>
+        </div>
+      </div>`;
+  });
+  return h;
+}
+
 function prestigeHTML() {
   const gain = pendingBlueprints();
   const pct = Math.round((blueprintBonus(World.blueprints) - 1) * 100);
@@ -166,7 +187,7 @@ function prestigeHTML() {
   const last = atLastVenue();
 
   const preview = last
-    ? `<p class="hint">You have reached the final factory. Rebuilding <b>${venue().name}</b> still banks Blueprints.</p>`
+    ? `<p class="hint">You have reached the final factory, all ${VENUES.length} of them. Rebuilding <b>${venue().name}</b> still banks Blueprints.</p>`
     : `<div class="venue-next">
          <div class="venue-name">${nxt.name}</div>
          <div class="venue-tag">${nxt.tagline}</div>

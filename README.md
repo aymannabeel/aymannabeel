@@ -26,18 +26,34 @@ turning $8 ore into $850 gadgets.
 
 ## Factories
 
-Moving on retools everything: new machines, new products, a new palette, and
-prices an order of magnitude higher.
+Twelve of them. Moving on retools everything: new machines, new products, a new
+palette, and prices an order of magnitude higher. The Factories tab in the shop
+shows the whole road ahead.
 
-| Factory | Chain | Scale |
-| --- | --- | --- |
-| Iron Works | Ore → Ingot → Plate → Gadget | 1× |
-| Circuit Lab | Silicon → Wafer → Chip → Computer | 30× |
-| Aero Yard | Alloy → Panel → Engine → Aircraft | 900× |
-| Orbital Works | Fuel → Module → Rocket → Satellite | 40,000× |
+| # | Factory | Chain | Scale |
+| --- | --- | --- | --- |
+| 1 | Iron Works | Ore → Ingot → Plate → Gadget | 1× |
+| 2 | Copper Mill | Copper → Wire → Coil → Motor | 25× |
+| 3 | Circuit Lab | Silicon → Wafer → Chip → Computer | 600× |
+| 4 | Polymer Plant | Crude → Resin → Casing → Appliance | 15K× |
+| 5 | Aero Yard | Alloy → Panel → Engine → Aircraft | 400K× |
+| 6 | Battery Works | Lithium → Cell → Pack → EV | 10M× |
+| 7 | Robotics Hall | Servo → Limb → Android → Workforce | 250M× |
+| 8 | Fusion Plant | Deuterium → Coil → Reactor → Powerplant | 6B× |
+| 9 | Orbital Works | Fuel → Module → Rocket → Satellite | 150B× |
+| 10 | Lunar Base | Regolith → Brick → Habitat → Colony | 4T× |
+| 11 | Quantum Lab | Qubit → Core → Mind → Singularity | 100T× |
+| 12 | Dyson Yard | Panel → Array → Swarm → Dyson Sphere | 2.5Qa× |
 
-You keep your Blueprints and your Cash Magnet across a move; machines,
-upgrades and cash reset.
+A Dyson Sphere sells for 2.1 quintillion. You keep your Blueprints and your
+Cash Magnet across a move; machines, upgrades and cash reset.
+
+## Machine levels
+
+Machines level with no cap. Every **10th level doubles** that machine outright —
+the upgrade bubble turns gold and reads "2× SPEED" when the next level is a
+milestone, and each machine wears a star per doubling earned. Hold a bubble to
+buy level after level.
 
 ## What you tap
 

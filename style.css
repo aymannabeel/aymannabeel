@@ -386,6 +386,33 @@ html, body {
 .buy:disabled { background:var(--card-2); color:#b3a288; box-shadow:0 4px 0 var(--edge); text-shadow:none; }
 .owned-tag { font-size:11px; font-weight:900; color:var(--mint-d); letter-spacing:.06em; }
 
+.lad {
+  display:flex; align-items:center; gap:11px;
+  padding:9px 11px; margin-bottom:7px;
+  background:var(--card); border:2px solid #fff; border-radius:15px;
+  box-shadow:0 3px 0 var(--edge);
+}
+.lad.done { opacity:.75; background:#eef8f2; box-shadow:0 3px 0 #a8ddc6; }
+.lad.here { border-color:var(--gold); box-shadow:0 3px 0 var(--gold-d); }
+.lad.ahead { opacity:.6; }
+.lad-mark {
+  flex:0 0 auto; width:28px; height:28px; border-radius:50%;
+  display:grid; place-items:center; font-size:13px; font-weight:900;
+  background:var(--card-2); color:var(--ink-dim);
+}
+.lad.done .lad-mark { background:var(--mint); color:#fff; }
+.lad.here .lad-mark { background:var(--gold); color:#5a3f00; }
+.lad-main { flex:1; min-width:0; }
+.lad-name {
+  font-size:13.5px; font-weight:900;
+  display:flex; align-items:baseline; gap:7px; flex-wrap:wrap;
+}
+.lad-mult { font-size:11px; font-weight:900; color:var(--gold-d); }
+.lad-chain {
+  font-size:11px; font-weight:700; color:var(--ink-dim); margin-top:2px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+
 .venue-next {
   text-align:center;
   background:var(--card); border:2px solid #fff; border-radius:18px;
