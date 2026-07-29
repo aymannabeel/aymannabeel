@@ -32,18 +32,22 @@ shows the whole road ahead.
 
 | # | Factory | Chain | Scale |
 | --- | --- | --- | --- |
-| 1 | Iron Works | Ore → Ingot → Plate → Gadget | 1× |
-| 2 | Copper Mill | Copper → Wire → Coil → Motor | 25× |
-| 3 | Circuit Lab | Silicon → Wafer → Chip → Computer | 600× |
-| 4 | Polymer Plant | Crude → Resin → Casing → Appliance | 15K× |
-| 5 | Aero Yard | Alloy → Panel → Engine → Aircraft | 400K× |
-| 6 | Battery Works | Lithium → Cell → Pack → EV | 10M× |
-| 7 | Robotics Hall | Servo → Limb → Android → Workforce | 250M× |
-| 8 | Fusion Plant | Deuterium → Coil → Reactor → Powerplant | 6B× |
-| 9 | Orbital Works | Fuel → Module → Rocket → Satellite | 150B× |
-| 10 | Lunar Base | Regolith → Brick → Habitat → Colony | 4T× |
-| 11 | Quantum Lab | Qubit → Core → Mind → Singularity | 100T× |
-| 12 | Dyson Yard | Panel → Array → Swarm → Dyson Sphere | 2.5Qa× |
+| # | Factory | Chain | Scale | Rule |
+| --- | --- | --- | --- | --- |
+| 1 | Iron Works | Ore → Ingot → Plate → Gadget | 1× | — |
+| 2 | Copper Mill | Copper → Wire → Coil → Motor | 25× | Rush orders — small, constant |
+| 3 | Circuit Lab | Silicon → Wafer → Chip → Computer | 600× | Precision — slow, +50% prices |
+| 4 | Polymer Plant | Crude → Resin → Casing → Appliance | 15K× | Bulk contracts |
+| 5 | Aero Yard | Alloy → Panel → Engine → Aircraft | 400K× | Heavy tooling |
+| 6 | Battery Works | Lithium → Cell → Pack → EV | 10M× | Generous suppliers — 2× crates |
+| 7 | Robotics Hall | Servo → Limb → Android → Workforce | 250M× | Automated hauling — +3 carry |
+| 8 | Fusion Plant | Deuterium → Coil → Reactor → Powerplant | 6B× | High voltage — 75s boosts |
+| 9 | Orbital Works | Fuel → Module → Rocket → Satellite | 150B× | Launch windows — rare, +90% |
+| 10 | Lunar Base | Regolith → Brick → Habitat → Colony | 4T× | Low gravity — 70% faster crew |
+| 11 | Quantum Lab | Qubit → Core → Mind → Singularity | 100T× | Superposition — 80% faster |
+| 12 | Dyson Yard | Panel → Array → Swarm → Dyson Sphere | 2.5Qa× | Stellar demand — +140% prices |
+
+Each factory's rule changes how it plays, not just how much it pays.
 
 A Dyson Sphere sells for 2.1 quintillion. You keep your Blueprints and your
 Cash Magnet across a move; machines, upgrades and cash reset.
@@ -61,6 +65,7 @@ buy level after level.
 | --- | --- |
 | Cash on the dock | Collects it (or buy the **Cash Magnet** to automate) |
 | Green bubble under a machine | Upgrades it — **hold to buy over and over** |
+| ×1 / ×10 / MAX button | How many levels each tap buys |
 | Gold bubble on an empty pad | Builds the next machine |
 | 🎁 Crate on the floor | Opens for a cash bonus or a free 2× boost |
 | ⚡ 2× Speed | Doubles the whole factory for 30s, then cools down |

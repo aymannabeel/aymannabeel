@@ -57,10 +57,20 @@
     <span class="badge" id="badge-shop"></span>
   </button>
   <button id="btn-boost" class="boost">⚡ 2× SPEED</button>
-  <button id="btn-collect" class="collect hidden">💰 Collect All</button>
-  <button id="btn-sound" class="round" title="Sound">
-    <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 5V4L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
-  </button>
+  <button id="btn-collect" class="collect hidden">💰 Collect</button>
+  <button id="btn-buymode" class="round buymode" title="Buy amount">×1</button>
+</div>
+
+<!-- ── Welcome-back report ───────────────────────────────── -->
+<div id="offline" class="hidden">
+  <div class="offline-card">
+    <div class="offline-ico">🌙</div>
+    <h2>While you were away</h2>
+    <div class="offline-time" id="offline-time"></div>
+    <div class="offline-cash" id="offline-cash">$0</div>
+    <div class="offline-sub" id="offline-sub"></div>
+    <button id="offline-claim" class="wide primary">Collect</button>
+  </div>
 </div>
 
 <!-- ── Toast ─────────────────────────────────────────────── -->
@@ -71,7 +81,12 @@
   <div class="sheet-card">
     <div class="sheet-head">
       <h2>Shop</h2>
-      <button id="sheet-close" class="x">✕</button>
+      <div class="head-btns">
+        <button id="btn-sound" class="x" title="Sound">
+          <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 5V4L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
+        </button>
+        <button id="sheet-close" class="x">✕</button>
+      </div>
     </div>
     <div class="tabs">
       <button class="tab on" data-tab="upgrades">Upgrades</button>

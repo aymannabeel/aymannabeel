@@ -82,13 +82,8 @@ window.addEventListener('orientationchange', () => setTimeout(resize, 120));
 resize();
 if (loadGame()) {
   tutorialStep = TUTORIAL.length;
-  const offline = claimOffline();
-  if (offline > 0) {
-    setTimeout(() => {
-      banner('WELCOME BACK', `The night shift earned ${money(offline)}`);
-      chime([520, 700, 940]);
-    }, 400);
-  }
+  const report = offlineReport();
+  if (report) setTimeout(() => showOffline(report), 450);
 } else {
   newGame();
 }

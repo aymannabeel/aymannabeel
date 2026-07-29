@@ -271,6 +271,67 @@ html, body {
 }
 @keyframes boostGlow { 0%,100%{transform:scale(1)} 50%{transform:scale(1.05)} }
 
+/* Compact ×1 / ×10 / MAX toggle. */
+.buymode {
+  font-family:inherit; font-size:13px; font-weight:900;
+  color:var(--ink);
+  background:linear-gradient(180deg,#fff6e2,var(--card-2));
+}
+.buymode.max {
+  background:linear-gradient(180deg,#ffd971,var(--gold));
+  color:#5a3f00; box-shadow:0 4px 0 var(--gold-d), 0 7px 14px rgba(217,150,20,.3);
+}
+
+.head-btns { display:flex; gap:7px; }
+.head-btns .x { display:grid; place-items:center; }
+.head-btns .x svg { width:17px; height:17px; fill:currentColor; }
+.head-btns .x.off { color:#c9bda2; }
+
+.upgrade-all {
+  width:100%; margin-bottom:11px;
+  border:2px solid #fff; border-radius:14px; padding:12px;
+  font-family:inherit; font-size:14px; font-weight:900; color:#fff;
+  background:linear-gradient(180deg,#5ce0ad,var(--mint));
+  box-shadow:0 4px 0 var(--mint-d);
+  text-shadow:0 1px 0 rgba(0,0,0,.15);
+}
+.upgrade-all:active { transform:translateY(4px); box-shadow:0 0 0 var(--mint-d); }
+.upgrade-all:disabled { background:var(--card-2); color:#b3a288; box-shadow:0 4px 0 var(--edge); text-shadow:none; }
+
+.lad-mod {
+  display:inline-block; margin-top:4px;
+  font-size:10.5px; font-weight:900; color:#5a3f00;
+  background:var(--gold); border-radius:6px; padding:2px 7px;
+  box-shadow:0 2px 0 var(--gold-d);
+}
+
+/* ── Welcome-back report ─────────────────────────────────── */
+#offline {
+  position:fixed; inset:0; z-index:22;
+  background:rgba(74,56,38,.5);
+  backdrop-filter:blur(5px); -webkit-backdrop-filter:blur(5px);
+  display:grid; place-items:center; padding:22px;
+  transition:opacity .2s;
+}
+#offline.hidden { opacity:0; pointer-events:none; }
+.offline-card {
+  width:100%; max-width:330px; text-align:center;
+  background:var(--cream); border:3px solid #fff; border-radius:24px;
+  padding:22px 20px 18px;
+  box-shadow:0 8px 0 var(--edge), 0 16px 34px rgba(74,56,38,.35);
+  animation:slideUp .28s cubic-bezier(.2,1.1,.3,1);
+}
+.offline-ico { font-size:44px; line-height:1; }
+.offline-card h2 { font-size:19px; font-weight:900; color:var(--ink); margin-top:6px; }
+.offline-time { font-size:12.5px; font-weight:800; color:var(--ink-dim); margin-top:3px; }
+.offline-cash {
+  font-size:34px; font-weight:900; color:var(--gold);
+  -webkit-text-stroke:4px #fff; paint-order:stroke fill;
+  text-shadow:0 4px 0 var(--gold-d);
+  margin:13px 0 4px;
+}
+.offline-sub { font-size:11.5px; font-weight:700; color:var(--ink-dim); margin-bottom:14px; }
+
 .collect {
   flex:0 1 auto; min-width:0;
   border:2px solid #fff; border-radius:999px;
@@ -469,6 +530,14 @@ html, body {
 }
 .danger { background:#ffe3de; color:var(--coral-d); box-shadow:0 4px 0 var(--coral-d); font-size:13.5px; }
 
+/* Narrow phones: shrink the two pills rather than clipping their labels. */
+@media (max-width:389px) {
+  #bottombar { gap:5px; padding:0 6px; }
+  .boost, .collect { padding:12px 10px; font-size:12px; }
+  .round { width:46px; height:46px; }
+  .shop-ico { font-size:21px; }
+}
+
 @media (min-height:780px) {
   .tool { padding:9px 2px 7px; }
   .tool .ico { font-size:24px; }
@@ -523,10 +592,20 @@ html, body {
     <span class="badge" id="badge-shop"></span>
   </button>
   <button id="btn-boost" class="boost">⚡ 2× SPEED</button>
-  <button id="btn-collect" class="collect hidden">💰 Collect All</button>
-  <button id="btn-sound" class="round" title="Sound">
-    <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 5V4L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
-  </button>
+  <button id="btn-collect" class="collect hidden">💰 Collect</button>
+  <button id="btn-buymode" class="round buymode" title="Buy amount">×1</button>
+</div>
+
+<!-- ── Welcome-back report ───────────────────────────────── -->
+<div id="offline" class="hidden">
+  <div class="offline-card">
+    <div class="offline-ico">🌙</div>
+    <h2>While you were away</h2>
+    <div class="offline-time" id="offline-time"></div>
+    <div class="offline-cash" id="offline-cash">$0</div>
+    <div class="offline-sub" id="offline-sub"></div>
+    <button id="offline-claim" class="wide primary">Collect</button>
+  </div>
 </div>
 
 <!-- ── Toast ─────────────────────────────────────────────── -->
@@ -537,7 +616,12 @@ html, body {
   <div class="sheet-card">
     <div class="sheet-head">
       <h2>Shop</h2>
-      <button id="sheet-close" class="x">✕</button>
+      <div class="head-btns">
+        <button id="btn-sound" class="x" title="Sound">
+          <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 5V4L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
+        </button>
+        <button id="sheet-close" class="x">✕</button>
+      </div>
     </div>
     <div class="tabs">
       <button class="tab on" data-tab="upgrades">Upgrades</button>
@@ -578,7 +662,7 @@ const VENUES = [
       {name:'Press',     icon:'🔨', skin:['#b0a3f2','#7f6ad8','#54459b']},
       {name:'Assembler', icon:'⚙️', skin:['#68e0b6','#33b389','#1f7a5c']}] },
 
-  { id:'copper', name:'Copper Mill', tagline:'Wire into motors', scale:25,
+  { id:'copper', name:'Copper Mill', tagline:'Wire into motors', scale:25, modName:'Rush orders', mod:{ gap:0.6, cap:0.6 },
     floorA:'#f9e3d0', floorB:'#f2d5bd', outside:'#c9a98e',
     products:[
       {name:'Copper',   color:'#e08a52', hi:'#ffc9a3', line:'#a3521f'},
@@ -591,7 +675,7 @@ const VENUES = [
       {name:'Winder',   icon:'🌀', skin:['#f0958f','#d1615a','#93332c']},
       {name:'Motorworks',icon:'🔩',skin:['#a8bfe8','#6485c4','#33528f']}] },
 
-  { id:'circuit', name:'Circuit Lab', tagline:'Sand into computers', scale:600,
+  { id:'circuit', name:'Circuit Lab', tagline:'Sand into computers', scale:600, modName:'Precision work', mod:{ speed:0.75, price:1.5 },
     floorA:'#e6f1f7', floorB:'#d7e8f1', outside:'#a9bfcc',
     products:[
       {name:'Silicon',  color:'#9aa7b5', hi:'#e2eaf2', line:'#54616e'},
@@ -604,7 +688,7 @@ const VENUES = [
       {name:'Etcher',   icon:'⚡', skin:['#87c9f7','#3f92d4','#215f92']},
       {name:'Bench',    icon:'🖥️', skin:['#cba8f7','#9163d8','#5b3897']}] },
 
-  { id:'polymer', name:'Polymer Plant', tagline:'Crude into appliances', scale:15000,
+  { id:'polymer', name:'Polymer Plant', tagline:'Crude into appliances', scale:15000, modName:'Bulk contracts', mod:{ cap:1.8, gap:1.3, price:1.15 },
     floorA:'#eaf0e2', floorB:'#dde7d2', outside:'#a8b89b',
     products:[
       {name:'Crude',    color:'#6b6357', hi:'#b8ada0', line:'#3a352d'},
@@ -617,7 +701,7 @@ const VENUES = [
       {name:'Moulder',  icon:'🧊', skin:['#a3e0b0','#5fb875','#2f7a42']},
       {name:'Line',     icon:'🧺', skin:['#9fd6f2','#5aa3cc','#2c6b8f']}] },
 
-  { id:'aero', name:'Aero Yard', tagline:'Alloy into aircraft', scale:400000,
+  { id:'aero', name:'Aero Yard', tagline:'Alloy into aircraft', scale:400000, modName:'Heavy tooling', mod:{ speed:1.3, cap:1.2 },
     floorA:'#efeaf7', floorB:'#e3ddf1', outside:'#b6aec9',
     products:[
       {name:'Alloy',    color:'#a9b4c4', hi:'#e6ecf5', line:'#5b6675'},
@@ -630,7 +714,7 @@ const VENUES = [
       {name:'Turbine',  icon:'🌀', skin:['#ff9d9d','#e35f5f','#9c3232']},
       {name:'Hangar',   icon:'✈️', skin:['#8fdcf5','#43aacd','#22708c']}] },
 
-  { id:'battery', name:'Battery Works', tagline:'Lithium into EVs', scale:10000000,
+  { id:'battery', name:'Battery Works', tagline:'Lithium into EVs', scale:10000000, modName:'Generous suppliers', mod:{ crate:2.2, price:1.1 },
     floorA:'#e6f4ee', floorB:'#d7ece3', outside:'#9fc2b3',
     products:[
       {name:'Lithium',  color:'#c8d4d8', hi:'#eef5f7', line:'#6d7a7f'},
@@ -643,7 +727,7 @@ const VENUES = [
       {name:'Packer',   icon:'📦', skin:['#8fc6ea','#4d8fc4','#265b87']},
       {name:'Garage',   icon:'🚗', skin:['#f5aacb','#d1699a','#8f3663']}] },
 
-  { id:'robot', name:'Robotics Hall', tagline:'Servos into a workforce', scale:250000000,
+  { id:'robot', name:'Robotics Hall', tagline:'Servos into a workforce', scale:250000000, modName:'Automated hauling', mod:{ carry:3, speed:1.1 },
     floorA:'#f0eee6', floorB:'#e4e0d5', outside:'#b0aa9a',
     products:[
       {name:'Servo',    color:'#a8a8b5', hi:'#e6e6f0', line:'#5c5c6b'},
@@ -656,7 +740,7 @@ const VENUES = [
       {name:'Assembly', icon:'🤖', skin:['#a8e2e8','#5aa8b2','#2f6d75']},
       {name:'Academy',  icon:'🧠', skin:['#dcaaf2','#a865c9','#6b3387']} ] },
 
-  { id:'fusion', name:'Fusion Plant', tagline:'Deuterium into power', scale:6000000000,
+  { id:'fusion', name:'Fusion Plant', tagline:'Deuterium into power', scale:6000000000, modName:'High voltage', mod:{ boost:2.5, speed:1.2 },
     floorA:'#e4eef8', floorB:'#d5e3f2', outside:'#9db2c9',
     products:[
       {name:'Deuterium',color:'#8fd8f0', hi:'#cdf0fa', line:'#2f7f9c'},
@@ -669,7 +753,7 @@ const VENUES = [
       {name:'Core',     icon:'☢️', skin:['#ffe0a0','#e0b445','#9c7c12']},
       {name:'Grid',     icon:'🔌', skin:['#96f0c2','#4dbd8a','#227a56']} ] },
 
-  { id:'orbital', name:'Orbital Works', tagline:'Fuel into satellites', scale:150000000000,
+  { id:'orbital', name:'Orbital Works', tagline:'Fuel into satellites', scale:150000000000, modName:'Launch windows', mod:{ gap:1.6, cap:1.6, price:1.9 },
     floorA:'#eae6f8', floorB:'#ded8f2', outside:'#a9a2c9',
     products:[
       {name:'Fuel',     color:'#8ee0a8', hi:'#cdf7da', line:'#348a52'},
@@ -682,7 +766,7 @@ const VENUES = [
       {name:'Silo',     icon:'🚀', skin:['#ffab8f','#e0704a','#9c3f22']},
       {name:'Launchpad',icon:'🛰️', skin:['#a8c6ff','#5f83d8','#2f4a97']} ] },
 
-  { id:'lunar', name:'Lunar Base', tagline:'Regolith into colonies', scale:4000000000000,
+  { id:'lunar', name:'Lunar Base', tagline:'Regolith into colonies', scale:4000000000000, modName:'Low gravity', mod:{ walk:1.7, carry:1 },
     floorA:'#eeeef2', floorB:'#e2e2e8', outside:'#a8a8b2',
     products:[
       {name:'Regolith', color:'#b5b5bd', hi:'#e8e8ee', line:'#66666f'},
@@ -695,7 +779,7 @@ const VENUES = [
       {name:'Dome',     icon:'🏠', skin:['#a8e6d2','#5cb89c','#2f7a63']},
       {name:'Township', icon:'🏙️', skin:['#c2ccf7','#7085d8','#3f4f96']} ] },
 
-  { id:'quantum', name:'Quantum Lab', tagline:'Qubits into minds', scale:100000000000000,
+  { id:'quantum', name:'Quantum Lab', tagline:'Qubits into minds', scale:100000000000000, modName:'Superposition', mod:{ speed:1.8, cap:1.4, gap:0.8 },
     floorA:'#eee6f8', floorB:'#e2d8f2', outside:'#aa9cc9',
     products:[
       {name:'Qubit',    color:'#a8c0ff', hi:'#dde6ff', line:'#4a5fa8'},
@@ -708,7 +792,7 @@ const VENUES = [
       {name:'Lattice',  icon:'🧬', skin:['#a8f7e2','#4dc4a8','#22806d']},
       {name:'Ascender', icon:'🌌', skin:['#ffe2a0','#e0bb45','#9c8012']} ] },
 
-  { id:'dyson', name:'Dyson Yard', tagline:'Panels into a star', scale:2500000000000000,
+  { id:'dyson', name:'Dyson Yard', tagline:'Panels into a star', scale:2500000000000000, modName:'Stellar demand', mod:{ price:2.4, crate:1.5 },
     floorA:'#f7eede', floorB:'#f0e2ca', outside:'#c4ab84',
     products:[
       {name:'Panel',    color:'#ffd66a', hi:'#fff0b5', line:'#a3831a'},
@@ -737,6 +821,18 @@ function applyVenue(i) {
 }
 
 const venue = () => VENUES[Math.min(World.venue | 0, VENUES.length - 1)];
+
+/* Per-factory rules. Each key defaults to neutral, and values above 1 always
+   mean "more of that thing" so the tables read the same way everywhere. */
+const vmod = () => venue().mod || {};
+const modSpeed = () => vmod().speed || 1;   // machine speed
+const modWalk  = () => vmod().walk  || 1;   // worker speed
+const modCarry = () => vmod().carry || 0;   // extra items per trip
+const modGap   = () => vmod().gap   || 1;   // time between trucks
+const modCap   = () => vmod().cap   || 1;   // order size
+const modPrice = () => vmod().price || 1;   // what goods sell for
+const modCrate = () => vmod().crate || 1;   // crate frequency
+const modBoost = () => vmod().boost || 1;   // boost duration
 const venueScale = () => venue().scale;
 const nextVenue = () => VENUES[Math.min((World.venue | 0) + 1, VENUES.length - 1)];
 const atLastVenue = () => (World.venue | 0) >= VENUES.length - 1;
@@ -815,10 +911,32 @@ const milestoneCount = level => Math.floor(level / MILESTONE_EVERY);
 const isMilestone = level => level > 0 && level % MILESTONE_EVERY === 0;
 const toMilestone = level => MILESTONE_EVERY - (level % MILESTONE_EVERY);
 
-const stationCost = (type, level) => Math.floor(STATIONS[type].upBase * Math.pow(1.19, level - 1));
+const COST_GROWTH = 1.19;
+const stationCost = (type, level) => Math.floor(STATIONS[type].upBase * Math.pow(COST_GROWTH, level - 1));
+
+/* Costs are geometric, so bulk buys use the closed form rather than looping —
+   at MAX with quintillions of cash a loop would run for ever. */
+function bulkCost(type, level, n) {
+  if (n <= 0) return 0;
+  const first = STATIONS[type].upBase * Math.pow(COST_GROWTH, level - 1);
+  return Math.floor(first * (Math.pow(COST_GROWTH, n) - 1) / (COST_GROWTH - 1));
+}
+
+const BULK_LIMIT = 500;                  // one purchase never buys more than this
+
+function bulkAffordable(type, level, cash) {
+  const first = STATIONS[type].upBase * Math.pow(COST_GROWTH, level - 1);
+  if (cash < first) return 0;
+  const n = Math.log(1 + (cash * (COST_GROWTH - 1)) / first) / Math.log(COST_GROWTH);
+  let k = Math.min(BULK_LIMIT, Math.floor(n));
+  // Guard the edges of the floating-point maths in both directions.
+  while (k > 0 && bulkCost(type, level, k) > cash) k--;
+  while (k < BULK_LIMIT && bulkCost(type, level, k + 1) <= cash) k++;
+  return k;
+}
 const padCost = i => Math.round(PADS[i].cost * venueScale());
 const stationTime = (type, level) =>
-  STATIONS[type].time / ((1 + (level - 1) * 0.09) * milestoneMult(level));
+  STATIONS[type].time / ((1 + (level - 1) * 0.09) * milestoneMult(level) * modSpeed());
 const stationCap  = level => 3 + Math.floor((level - 1) / 4);
 
 /* ── Levels ────────────────────────────────────────────────── */
@@ -871,6 +989,7 @@ const World = {
   autocollect: false,
 
   venue: 0,
+  buyMode: 0,            // index into BUY_MODES
   blueprints: 0,
   prestiges: 0,
 
@@ -897,16 +1016,16 @@ function gEffect(id) {
 }
 
 const workerCount = () => 1 + gLevel('hire');
-const walkSpeed   = () => 2.6 * gEffect('boots');
+const walkSpeed   = () => 2.6 * gEffect('boots') * modWalk();
 /* A worker hauls a stack, not a single item — one item per round trip across
    the whole floor is what made the opening drag. */
-const carryCap    = () => 2 + Math.floor(gLevel('boots') / 4);
-const priceMult   = () => gEffect('deal') * blueprintBonus(World.blueprints);
+const carryCap    = () => 2 + Math.floor(gLevel('boots') / 4) + modCarry();
+const priceMult   = () => gEffect('deal') * blueprintBonus(World.blueprints) * modPrice();
 const truckMult   = () => gEffect('truck');
-const truckGap    = () => Math.max(1.2, 4.5 / truckMult());
+const truckGap    = () => Math.max(1.0, 4.5 * modGap() / truckMult());
 /* Orders stay small on purpose: a truck that fills fast pays often, which is
    what makes the loop feel alive. Upgrades add bays and frequency instead. */
-const truckCap    = () => Math.min(10, 3 + Math.floor(gLevel('truck') / 2));
+const truckCap    = () => Math.max(2, Math.round(Math.min(10, 3 + Math.floor(gLevel('truck') / 2)) * modCap()));
 /* More bays open as the shipping upgrade climbs, so the yard fills up. */
 const bayCount    = () => Math.min(BAYS.length, 1 + Math.floor(gLevel('truck') / 3));
 const boostMult   = () => (World.boost > 0 ? BOOST_MULT : 1);
@@ -950,19 +1069,62 @@ function buildStation(i) {
   return true;
 }
 
-function upgradeStation(i) {
+const BUY_MODES = [1, 10, 'max'];
+const buyMode = () => BUY_MODES[World.buyMode % BUY_MODES.length];
+const cycleBuyMode = () => { World.buyMode = (World.buyMode + 1) % BUY_MODES.length; return buyMode(); };
+
+/* How many levels the current buy mode would purchase, and what that costs. */
+function plannedBuy(i) {
+  const s = World.stations[i];
+  if (!s) return { n: 0, cost: 0 };
+  const mode = buyMode();
+  const affordable = bulkAffordable(s.type, s.level, World.money);
+  const n = mode === 'max' ? affordable : Math.min(mode, affordable);
+  return { n, cost: bulkCost(s.type, s.level, n), want: mode === 'max' ? affordable : mode };
+}
+
+function upgradeStation(i, count) {
   const s = World.stations[i];
   if (!s) return false;
-  const cost = stationCost(s.type, s.level);
-  if (World.money < cost) return false;
+  const plan = count ? { n: Math.min(count, bulkAffordable(s.type, s.level, World.money)) } : plannedBuy(i);
+  const n = plan.n;
+  if (n <= 0) return false;
+
+  const cost = bulkCost(s.type, s.level, n);
+  const before = s.level;
   World.money -= cost;
-  s.level++;
-  if (isMilestone(s.level)) {
-    if (Events.milestone) Events.milestone(s);
+  s.level += n;
+
+  // A bulk buy can cross several milestones; report the highest reached.
+  if (milestoneCount(s.level) > milestoneCount(before)) {
+    if (Events.milestone) Events.milestone(s, n);
   } else if (Events.upgraded) {
-    Events.upgraded(s);
+    Events.upgraded(s, n);
   }
   return true;
+}
+
+/* Always feed the machine that is furthest behind. Spending on whatever is
+   cheapest would pour levels into the drill while the assembler it feeds
+   stays at level 1 — a faster drill is worthless if the next machine chokes. */
+function upgradeAll() {
+  let bought = 0;
+  for (let guard = 0; guard < 400; guard++) {
+    let best = -1, bestLevel = Infinity, bestCost = Infinity;
+    for (let i = 0; i < World.stations.length; i++) {
+      const st = World.stations[i];
+      if (!st) continue;
+      const c = stationCost(st.type, st.level);
+      if (c > World.money) continue;
+      if (st.level < bestLevel || (st.level === bestLevel && c < bestCost)) {
+        bestLevel = st.level; bestCost = c; best = i;
+      }
+    }
+    if (best < 0) break;
+    if (!upgradeStation(best, 1)) break;
+    bought++;
+  }
+  return bought;
 }
 
 function buyGlobal(id) {
@@ -1192,7 +1354,7 @@ function payOut(t) {
 /* ── gift crates ───────────────────────────────────────────── */
 function updateCrates(dt) {
   World.crateTimer += dt;
-  if (World.crateTimer >= CRATE_EVERY && World.crates.length < CRATE_MAX) {
+  if (World.crateTimer >= CRATE_EVERY / modCrate() && World.crates.length < CRATE_MAX) {
     World.crateTimer = 0;
     // Drop it in the walking aisle, where nothing else is drawn.
     World.crates.push({
@@ -1213,9 +1375,9 @@ function openCrate(i) {
   const cashReward = Math.max(120, Math.floor(World.rate * 60));
   const giveBoost = World.boost <= 0 && Math.random() < 0.45;
   if (giveBoost) {
-    World.boost = BOOST_TIME;
-    if (Events.crate) Events.crate(c, { boost: BOOST_TIME });
-    return { boost: BOOST_TIME };
+    World.boost = boostTime();
+    if (Events.crate) Events.crate(c, { boost: boostTime() });
+    return { boost: boostTime() };
   }
   World.money += cashReward;
   World.earned += cashReward;
@@ -1224,9 +1386,11 @@ function openCrate(i) {
 }
 
 /* ── boost ─────────────────────────────────────────────────── */
+const boostTime = () => BOOST_TIME * modBoost();
+
 function startBoost() {
   if (World.boostCd > 0 || World.boost > 0) return false;
-  World.boost = BOOST_TIME;
+  World.boost = boostTime();
   World.boostCd = BOOST_COOLDOWN;
   return true;
 }
@@ -1317,15 +1481,23 @@ function prestige() {
 }
 
 /* ── offline earnings ──────────────────────────────────────── */
-function claimOffline() {
-  if (!World.lastSeen) return 0;
-  const secs = Math.min((Date.now() - World.lastSeen) / 1000, OFFLINE_CAP_HOURS * 3600);
-  if (secs < 60 || World.rate <= 0) return 0;
+/* Reports what the night shift made without banking it — the UI shows the
+   summary and the player taps to collect. */
+function offlineReport() {
+  if (!World.lastSeen) return null;
+  const away = (Date.now() - World.lastSeen) / 1000;
+  const secs = Math.min(away, OFFLINE_CAP_HOURS * 3600);
+  if (away < 60 || World.rate <= 0) return null;
   const cash = Math.floor(World.rate * secs * OFFLINE_RATE);
-  if (cash <= 0) return 0;
-  World.money += cash;
-  World.earned += cash;
-  return cash;
+  if (cash <= 0) return null;
+  return { cash, away, secs, capped: away > OFFLINE_CAP_HOURS * 3600 };
+}
+
+function claimOffline(report) {
+  if (!report || !report.cash) return 0;
+  World.money += report.cash;
+  World.earned += report.cash;
+  return report.cash;
 }
 
 /* ── save / load ───────────────────────────────────────────── */
@@ -1338,7 +1510,7 @@ function saveGame() {
       money: World.money, earned: World.earned, shipped: World.shipped,
       level: World.level, xp: World.xp,
       globals: World.globals, auto: World.autocollect,
-      venue: World.venue, bp: World.blueprints, pr: World.prestiges,
+      venue: World.venue, buyMode: World.buyMode, bp: World.blueprints, pr: World.prestiges,
       rate: World.rate,
       dock: World.dock.store,
       seen: Date.now(),
@@ -1360,6 +1532,7 @@ function loadGame() {
   World.xp = d.xp || 0;
   World.globals = d.globals || {};
   World.autocollect = !!d.auto;
+  World.buyMode = d.buyMode | 0;
   World.blueprints = d.bp || 0;
   World.prestiges = d.pr || 0;
   World.rate = d.rate || 0;
@@ -1986,14 +2159,17 @@ function bubble(cx, cy, label, sub, affordable, kind, ref, accent) {
 
 function drawUpgradeBubble(st, now) {
   const p = PADS[st.pad];
-  const cost = stationCost(st.type, st.level);
-  const can = World.money >= cost;
+  const plan = plannedBuy(st.pad);
+  const can = plan.n > 0;
+  // When nothing is affordable, still show what one level would cost.
+  const n = can ? plan.n : 1;
+  const cost = can ? plan.cost : stationCost(st.type, st.level);
+  const target = st.level + n;
+  const star = milestoneCount(target) > milestoneCount(st.level);
+  const sub = n > 1 ? `×${n} → LV ${target}` : (star ? '★ 2× SPEED' : 'LV ' + target);
   const lift = can ? Math.sin(now * 0.005 + st.pad) * 2 : 0;
-  const next = st.level + 1;
-  const star = isMilestone(next);
   bubble(sx(p.x + ST_SIZE / 2), sy(p.y + ST_SIZE) + lift,
-    money(cost), star ? '★ 2× SPEED' : 'LV ' + next, can, 'upgrade', st.pad,
-    star ? COL.gold : null);
+    money(cost), sub, can, 'upgrade', st.pad, star ? COL.gold : null);
 }
 
 function drawBuildBubble(i, now) {
@@ -2243,6 +2419,13 @@ function updateHUD() {
   }
 }
 
+function refreshBuyMode() {
+  const b = el('btn-buymode');
+  const m = buyMode();
+  b.textContent = m === 'max' ? 'MAX' : '×' + m;
+  b.classList.toggle('max', m === 'max');
+}
+
 function shopHasSomething() {
   for (const g of GLOBALS) {
     const n = gLevel(g.id);
@@ -2282,8 +2465,11 @@ function row(o) {
 }
 
 function upgradesHTML() {
-  let h = '<p class="hint">Tap a bubble on the floor to upgrade that machine — hold to buy repeatedly. Every ' +
-          MILESTONE_EVERY + 'th level doubles it outright. The upgrades below boost the whole factory.</p>';
+  const affordable = World.stations.some(st => st && World.money >= stationCost(st.type, st.level));
+  let h = `<button class="upgrade-all" data-buy="all" data-id="all" ${affordable ? '' : 'disabled'}>` +
+          `⬆️ Upgrade every machine</button>`;
+  h += '<p class="hint">Or tap a bubble on the floor — hold to keep buying, and use the ×1 / ×10 / MAX button to set how much each tap buys. Every ' +
+       MILESTONE_EVERY + 'th level doubles a machine outright.</p>';
   for (const g of GLOBALS) {
     const n = gLevel(g.id);
     const maxed = g.max !== undefined && n >= g.max;
@@ -2321,6 +2507,7 @@ function ladderHTML() {
         <div class="lad-main">
           <div class="lad-name">${v.name}<span class="lad-mult">×${fmt(v.scale)}</span></div>
           <div class="lad-chain">${v.products.map(p => p.name).join(' → ')}</div>
+          ${v.modName ? `<span class="lad-mod">${v.modName}</span>` : ''}
         </div>
       </div>`;
   });
@@ -2341,6 +2528,7 @@ function prestigeHTML() {
          <div class="venue-tag">${nxt.tagline}</div>
          <div class="venue-chain">${nxt.products.map(p => p.name).join(' → ')}</div>
          <div class="venue-mult">Everything is worth <b>${fmt(nxt.scale / venue().scale)}×</b> more</div>
+         ${nxt.modName ? `<span class="lad-mod">${nxt.modName}</span>` : ''}
        </div>`;
 
   return `<p class="hint">Move the whole operation to a new factory. You keep permanent Blueprints and your Cash Magnet; machines, upgrades and cash reset.</p>
@@ -2367,11 +2555,17 @@ function onBuy(kind, id) {
   } else if (kind === 'auto') {
     ok = buyAutocollect();
     if (ok) toast('Cash Magnet installed', 'good');
+  } else if (kind === 'all') {
+    const n = upgradeAll();
+    ok = n > 0;
+    if (ok) toast(`Bought ${n} upgrade${n > 1 ? 's' : ''}`, 'good');
   } else if (kind === 'prestige') {
     const gain = prestige();
     if (gain) {
       ok = true;
-      banner(venue().name.toUpperCase(), `${venue().tagline} · +${gain} Blueprint${gain > 1 ? 's' : ''}`);
+      const v = venue();
+      banner(v.name.toUpperCase(), v.modName ? `${v.modName} · +${gain} Blueprint${gain > 1 ? 's' : ''}`
+                                             : `${v.tagline} · +${gain} Blueprint${gain > 1 ? 's' : ''}`);
       Cam.shake = 22;
       confetti(FLOOR_W / 2, FLOOR_H / 2, 34);
     }
@@ -2389,6 +2583,14 @@ function onBuy(kind, id) {
 
 /* ── wiring ────────────────────────────────────────────────── */
 function initUI() {
+  el('btn-buymode').addEventListener('click', () => {
+    cycleBuyMode();
+    refreshBuyMode();
+    beep(520, 0.04, 'triangle', 0.04);
+    saveGame();
+  });
+  refreshBuyMode();
+
   el('btn-shop').addEventListener('click', () => { UI.tab = 'upgrades'; openSheet(); });
   el('sheet-close').addEventListener('click', closeSheet);
   el('sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
@@ -2475,7 +2677,7 @@ function initUI() {
     confetti(p.x + ST_SIZE / 2, p.y + ST_SIZE / 2, 18);
   };
 
-  Events.milestone = st => {
+  Events.milestone = (st, n) => {
     // A doubling deserves more than the usual blip.
     const p = PADS[st.pad];
     banner('2× ' + STATIONS[st.type].name.toUpperCase(), `Level ${st.level} milestone`);
@@ -2483,15 +2685,15 @@ function initUI() {
     chime([700, 940, 1250]);
     buzz([12, 40, 18]);
     confetti(p.x + ST_SIZE / 2, p.y + ST_SIZE / 2, 20);
-    addPop('★ 2× SPEED', p.x + ST_SIZE / 2, p.y, COL.gold, true);
+    addPop(n > 1 ? `★ ×${n} LEVELS` : '★ 2× SPEED', p.x + ST_SIZE / 2, p.y, COL.gold, true);
   };
 
-  Events.upgraded = st => {
+  Events.upgraded = (st, n) => {
     beep(720, 0.06, 'square', 0.045);
     buzz(8);
     const p = PADS[st.pad];
     burst(p.x + ST_SIZE / 2, p.y + ST_SIZE / 2, STATIONS[st.type].skin[0], 6, 1.6);
-    addPop('Lv ' + st.level, p.x + ST_SIZE / 2, p.y, COL.mintDark);
+    addPop(n > 1 ? `+${n} → Lv ${st.level}` : 'Lv ' + st.level, p.x + ST_SIZE / 2, p.y, COL.mintDark);
   };
 }
 
@@ -2500,6 +2702,31 @@ function levelReward(lvl) {
   if (pad >= 0) return `${STATIONS[PADS[pad].type].name} pad unlocked`;
   if (lvl === AUTOCOLLECT_LEVEL) return 'Cash Magnet available in the shop';
   return 'Keep shipping';
+}
+
+/* ── welcome-back report ───────────────────────────────────── */
+function showOffline(report) {
+  const box = el('offline');
+  const mins = Math.floor(report.away / 60);
+  const h = Math.floor(mins / 60), m = mins % 60;
+  el('offline-time').textContent = h ? `Away for ${h}h ${m}m` : `Away for ${m}m`;
+  el('offline-cash').textContent = money(report.cash);
+  el('offline-sub').textContent = report.capped
+    ? `Earnings cap out after ${OFFLINE_CAP_HOURS} hours`
+    : `Your crew kept shipping at ${money(World.rate)}/s`;
+  box.classList.remove('hidden');
+
+  el('offline-claim').onclick = () => {
+    const got = claimOffline(report);
+    box.classList.add('hidden');
+    if (got) {
+      chime([620, 830, 1100]);
+      buzz(20);
+      coinBurst(FLOOR_W / 2, FLOOR_H * 0.5, 16);
+      addPop('+' + money(got), FLOOR_W / 2, FLOOR_H * 0.42, COL.gold, true);
+      saveGame();
+    }
+  };
 }
 
 /* ── tutorial ──────────────────────────────────────────────── */
@@ -2622,13 +2849,8 @@ window.addEventListener('orientationchange', () => setTimeout(resize, 120));
 resize();
 if (loadGame()) {
   tutorialStep = TUTORIAL.length;
-  const offline = claimOffline();
-  if (offline > 0) {
-    setTimeout(() => {
-      banner('WELCOME BACK', `The night shift earned ${money(offline)}`);
-      chime([520, 700, 940]);
-    }, 400);
-  }
+  const report = offlineReport();
+  if (report) setTimeout(() => showOffline(report), 450);
 } else {
   newGame();
 }

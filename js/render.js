@@ -566,14 +566,17 @@ function bubble(cx, cy, label, sub, affordable, kind, ref, accent) {
 
 function drawUpgradeBubble(st, now) {
   const p = PADS[st.pad];
-  const cost = stationCost(st.type, st.level);
-  const can = World.money >= cost;
+  const plan = plannedBuy(st.pad);
+  const can = plan.n > 0;
+  // When nothing is affordable, still show what one level would cost.
+  const n = can ? plan.n : 1;
+  const cost = can ? plan.cost : stationCost(st.type, st.level);
+  const target = st.level + n;
+  const star = milestoneCount(target) > milestoneCount(st.level);
+  const sub = n > 1 ? `×${n} → LV ${target}` : (star ? '★ 2× SPEED' : 'LV ' + target);
   const lift = can ? Math.sin(now * 0.005 + st.pad) * 2 : 0;
-  const next = st.level + 1;
-  const star = isMilestone(next);
   bubble(sx(p.x + ST_SIZE / 2), sy(p.y + ST_SIZE) + lift,
-    money(cost), star ? '★ 2× SPEED' : 'LV ' + next, can, 'upgrade', st.pad,
-    star ? COL.gold : null);
+    money(cost), sub, can, 'upgrade', st.pad, star ? COL.gold : null);
 }
 
 function drawBuildBubble(i, now) {

@@ -21,6 +21,7 @@ const World = {
   autocollect: false,
 
   venue: 0,
+  buyMode: 0,            // index into BUY_MODES
   blueprints: 0,
   prestiges: 0,
 
@@ -47,16 +48,16 @@ function gEffect(id) {
 }
 
 const workerCount = () => 1 + gLevel('hire');
-const walkSpeed   = () => 2.6 * gEffect('boots');
+const walkSpeed   = () => 2.6 * gEffect('boots') * modWalk();
 /* A worker hauls a stack, not a single item — one item per round trip across
    the whole floor is what made the opening drag. */
-const carryCap    = () => 2 + Math.floor(gLevel('boots') / 4);
-const priceMult   = () => gEffect('deal') * blueprintBonus(World.blueprints);
+const carryCap    = () => 2 + Math.floor(gLevel('boots') / 4) + modCarry();
+const priceMult   = () => gEffect('deal') * blueprintBonus(World.blueprints) * modPrice();
 const truckMult   = () => gEffect('truck');
-const truckGap    = () => Math.max(1.2, 4.5 / truckMult());
+const truckGap    = () => Math.max(1.0, 4.5 * modGap() / truckMult());
 /* Orders stay small on purpose: a truck that fills fast pays often, which is
    what makes the loop feel alive. Upgrades add bays and frequency instead. */
-const truckCap    = () => Math.min(10, 3 + Math.floor(gLevel('truck') / 2));
+const truckCap    = () => Math.max(2, Math.round(Math.min(10, 3 + Math.floor(gLevel('truck') / 2)) * modCap()));
 /* More bays open as the shipping upgrade climbs, so the yard fills up. */
 const bayCount    = () => Math.min(BAYS.length, 1 + Math.floor(gLevel('truck') / 3));
 const boostMult   = () => (World.boost > 0 ? BOOST_MULT : 1);
@@ -100,19 +101,62 @@ function buildStation(i) {
   return true;
 }
 
-function upgradeStation(i) {
+const BUY_MODES = [1, 10, 'max'];
+const buyMode = () => BUY_MODES[World.buyMode % BUY_MODES.length];
+const cycleBuyMode = () => { World.buyMode = (World.buyMode + 1) % BUY_MODES.length; return buyMode(); };
+
+/* How many levels the current buy mode would purchase, and what that costs. */
+function plannedBuy(i) {
+  const s = World.stations[i];
+  if (!s) return { n: 0, cost: 0 };
+  const mode = buyMode();
+  const affordable = bulkAffordable(s.type, s.level, World.money);
+  const n = mode === 'max' ? affordable : Math.min(mode, affordable);
+  return { n, cost: bulkCost(s.type, s.level, n), want: mode === 'max' ? affordable : mode };
+}
+
+function upgradeStation(i, count) {
   const s = World.stations[i];
   if (!s) return false;
-  const cost = stationCost(s.type, s.level);
-  if (World.money < cost) return false;
+  const plan = count ? { n: Math.min(count, bulkAffordable(s.type, s.level, World.money)) } : plannedBuy(i);
+  const n = plan.n;
+  if (n <= 0) return false;
+
+  const cost = bulkCost(s.type, s.level, n);
+  const before = s.level;
   World.money -= cost;
-  s.level++;
-  if (isMilestone(s.level)) {
-    if (Events.milestone) Events.milestone(s);
+  s.level += n;
+
+  // A bulk buy can cross several milestones; report the highest reached.
+  if (milestoneCount(s.level) > milestoneCount(before)) {
+    if (Events.milestone) Events.milestone(s, n);
   } else if (Events.upgraded) {
-    Events.upgraded(s);
+    Events.upgraded(s, n);
   }
   return true;
+}
+
+/* Always feed the machine that is furthest behind. Spending on whatever is
+   cheapest would pour levels into the drill while the assembler it feeds
+   stays at level 1 — a faster drill is worthless if the next machine chokes. */
+function upgradeAll() {
+  let bought = 0;
+  for (let guard = 0; guard < 400; guard++) {
+    let best = -1, bestLevel = Infinity, bestCost = Infinity;
+    for (let i = 0; i < World.stations.length; i++) {
+      const st = World.stations[i];
+      if (!st) continue;
+      const c = stationCost(st.type, st.level);
+      if (c > World.money) continue;
+      if (st.level < bestLevel || (st.level === bestLevel && c < bestCost)) {
+        bestLevel = st.level; bestCost = c; best = i;
+      }
+    }
+    if (best < 0) break;
+    if (!upgradeStation(best, 1)) break;
+    bought++;
+  }
+  return bought;
 }
 
 function buyGlobal(id) {
@@ -342,7 +386,7 @@ function payOut(t) {
 /* ── gift crates ───────────────────────────────────────────── */
 function updateCrates(dt) {
   World.crateTimer += dt;
-  if (World.crateTimer >= CRATE_EVERY && World.crates.length < CRATE_MAX) {
+  if (World.crateTimer >= CRATE_EVERY / modCrate() && World.crates.length < CRATE_MAX) {
     World.crateTimer = 0;
     // Drop it in the walking aisle, where nothing else is drawn.
     World.crates.push({
@@ -363,9 +407,9 @@ function openCrate(i) {
   const cashReward = Math.max(120, Math.floor(World.rate * 60));
   const giveBoost = World.boost <= 0 && Math.random() < 0.45;
   if (giveBoost) {
-    World.boost = BOOST_TIME;
-    if (Events.crate) Events.crate(c, { boost: BOOST_TIME });
-    return { boost: BOOST_TIME };
+    World.boost = boostTime();
+    if (Events.crate) Events.crate(c, { boost: boostTime() });
+    return { boost: boostTime() };
   }
   World.money += cashReward;
   World.earned += cashReward;
@@ -374,9 +418,11 @@ function openCrate(i) {
 }
 
 /* ── boost ─────────────────────────────────────────────────── */
+const boostTime = () => BOOST_TIME * modBoost();
+
 function startBoost() {
   if (World.boostCd > 0 || World.boost > 0) return false;
-  World.boost = BOOST_TIME;
+  World.boost = boostTime();
   World.boostCd = BOOST_COOLDOWN;
   return true;
 }
@@ -467,15 +513,23 @@ function prestige() {
 }
 
 /* ── offline earnings ──────────────────────────────────────── */
-function claimOffline() {
-  if (!World.lastSeen) return 0;
-  const secs = Math.min((Date.now() - World.lastSeen) / 1000, OFFLINE_CAP_HOURS * 3600);
-  if (secs < 60 || World.rate <= 0) return 0;
+/* Reports what the night shift made without banking it — the UI shows the
+   summary and the player taps to collect. */
+function offlineReport() {
+  if (!World.lastSeen) return null;
+  const away = (Date.now() - World.lastSeen) / 1000;
+  const secs = Math.min(away, OFFLINE_CAP_HOURS * 3600);
+  if (away < 60 || World.rate <= 0) return null;
   const cash = Math.floor(World.rate * secs * OFFLINE_RATE);
-  if (cash <= 0) return 0;
-  World.money += cash;
-  World.earned += cash;
-  return cash;
+  if (cash <= 0) return null;
+  return { cash, away, secs, capped: away > OFFLINE_CAP_HOURS * 3600 };
+}
+
+function claimOffline(report) {
+  if (!report || !report.cash) return 0;
+  World.money += report.cash;
+  World.earned += report.cash;
+  return report.cash;
 }
 
 /* ── save / load ───────────────────────────────────────────── */
@@ -488,7 +542,7 @@ function saveGame() {
       money: World.money, earned: World.earned, shipped: World.shipped,
       level: World.level, xp: World.xp,
       globals: World.globals, auto: World.autocollect,
-      venue: World.venue, bp: World.blueprints, pr: World.prestiges,
+      venue: World.venue, buyMode: World.buyMode, bp: World.blueprints, pr: World.prestiges,
       rate: World.rate,
       dock: World.dock.store,
       seen: Date.now(),
@@ -510,6 +564,7 @@ function loadGame() {
   World.xp = d.xp || 0;
   World.globals = d.globals || {};
   World.autocollect = !!d.auto;
+  World.buyMode = d.buyMode | 0;
   World.blueprints = d.bp || 0;
   World.prestiges = d.pr || 0;
   World.rate = d.rate || 0;

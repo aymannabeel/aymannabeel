@@ -95,6 +95,13 @@ function updateHUD() {
   }
 }
 
+function refreshBuyMode() {
+  const b = el('btn-buymode');
+  const m = buyMode();
+  b.textContent = m === 'max' ? 'MAX' : '×' + m;
+  b.classList.toggle('max', m === 'max');
+}
+
 function shopHasSomething() {
   for (const g of GLOBALS) {
     const n = gLevel(g.id);
@@ -134,8 +141,11 @@ function row(o) {
 }
 
 function upgradesHTML() {
-  let h = '<p class="hint">Tap a bubble on the floor to upgrade that machine — hold to buy repeatedly. Every ' +
-          MILESTONE_EVERY + 'th level doubles it outright. The upgrades below boost the whole factory.</p>';
+  const affordable = World.stations.some(st => st && World.money >= stationCost(st.type, st.level));
+  let h = `<button class="upgrade-all" data-buy="all" data-id="all" ${affordable ? '' : 'disabled'}>` +
+          `⬆️ Upgrade every machine</button>`;
+  h += '<p class="hint">Or tap a bubble on the floor — hold to keep buying, and use the ×1 / ×10 / MAX button to set how much each tap buys. Every ' +
+       MILESTONE_EVERY + 'th level doubles a machine outright.</p>';
   for (const g of GLOBALS) {
     const n = gLevel(g.id);
     const maxed = g.max !== undefined && n >= g.max;
@@ -173,6 +183,7 @@ function ladderHTML() {
         <div class="lad-main">
           <div class="lad-name">${v.name}<span class="lad-mult">×${fmt(v.scale)}</span></div>
           <div class="lad-chain">${v.products.map(p => p.name).join(' → ')}</div>
+          ${v.modName ? `<span class="lad-mod">${v.modName}</span>` : ''}
         </div>
       </div>`;
   });
@@ -193,6 +204,7 @@ function prestigeHTML() {
          <div class="venue-tag">${nxt.tagline}</div>
          <div class="venue-chain">${nxt.products.map(p => p.name).join(' → ')}</div>
          <div class="venue-mult">Everything is worth <b>${fmt(nxt.scale / venue().scale)}×</b> more</div>
+         ${nxt.modName ? `<span class="lad-mod">${nxt.modName}</span>` : ''}
        </div>`;
 
   return `<p class="hint">Move the whole operation to a new factory. You keep permanent Blueprints and your Cash Magnet; machines, upgrades and cash reset.</p>
@@ -219,11 +231,17 @@ function onBuy(kind, id) {
   } else if (kind === 'auto') {
     ok = buyAutocollect();
     if (ok) toast('Cash Magnet installed', 'good');
+  } else if (kind === 'all') {
+    const n = upgradeAll();
+    ok = n > 0;
+    if (ok) toast(`Bought ${n} upgrade${n > 1 ? 's' : ''}`, 'good');
   } else if (kind === 'prestige') {
     const gain = prestige();
     if (gain) {
       ok = true;
-      banner(venue().name.toUpperCase(), `${venue().tagline} · +${gain} Blueprint${gain > 1 ? 's' : ''}`);
+      const v = venue();
+      banner(v.name.toUpperCase(), v.modName ? `${v.modName} · +${gain} Blueprint${gain > 1 ? 's' : ''}`
+                                             : `${v.tagline} · +${gain} Blueprint${gain > 1 ? 's' : ''}`);
       Cam.shake = 22;
       confetti(FLOOR_W / 2, FLOOR_H / 2, 34);
     }
@@ -241,6 +259,14 @@ function onBuy(kind, id) {
 
 /* ── wiring ────────────────────────────────────────────────── */
 function initUI() {
+  el('btn-buymode').addEventListener('click', () => {
+    cycleBuyMode();
+    refreshBuyMode();
+    beep(520, 0.04, 'triangle', 0.04);
+    saveGame();
+  });
+  refreshBuyMode();
+
   el('btn-shop').addEventListener('click', () => { UI.tab = 'upgrades'; openSheet(); });
   el('sheet-close').addEventListener('click', closeSheet);
   el('sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
@@ -327,7 +353,7 @@ function initUI() {
     confetti(p.x + ST_SIZE / 2, p.y + ST_SIZE / 2, 18);
   };
 
-  Events.milestone = st => {
+  Events.milestone = (st, n) => {
     // A doubling deserves more than the usual blip.
     const p = PADS[st.pad];
     banner('2× ' + STATIONS[st.type].name.toUpperCase(), `Level ${st.level} milestone`);
@@ -335,15 +361,15 @@ function initUI() {
     chime([700, 940, 1250]);
     buzz([12, 40, 18]);
     confetti(p.x + ST_SIZE / 2, p.y + ST_SIZE / 2, 20);
-    addPop('★ 2× SPEED', p.x + ST_SIZE / 2, p.y, COL.gold, true);
+    addPop(n > 1 ? `★ ×${n} LEVELS` : '★ 2× SPEED', p.x + ST_SIZE / 2, p.y, COL.gold, true);
   };
 
-  Events.upgraded = st => {
+  Events.upgraded = (st, n) => {
     beep(720, 0.06, 'square', 0.045);
     buzz(8);
     const p = PADS[st.pad];
     burst(p.x + ST_SIZE / 2, p.y + ST_SIZE / 2, STATIONS[st.type].skin[0], 6, 1.6);
-    addPop('Lv ' + st.level, p.x + ST_SIZE / 2, p.y, COL.mintDark);
+    addPop(n > 1 ? `+${n} → Lv ${st.level}` : 'Lv ' + st.level, p.x + ST_SIZE / 2, p.y, COL.mintDark);
   };
 }
 
@@ -352,6 +378,31 @@ function levelReward(lvl) {
   if (pad >= 0) return `${STATIONS[PADS[pad].type].name} pad unlocked`;
   if (lvl === AUTOCOLLECT_LEVEL) return 'Cash Magnet available in the shop';
   return 'Keep shipping';
+}
+
+/* ── welcome-back report ───────────────────────────────────── */
+function showOffline(report) {
+  const box = el('offline');
+  const mins = Math.floor(report.away / 60);
+  const h = Math.floor(mins / 60), m = mins % 60;
+  el('offline-time').textContent = h ? `Away for ${h}h ${m}m` : `Away for ${m}m`;
+  el('offline-cash').textContent = money(report.cash);
+  el('offline-sub').textContent = report.capped
+    ? `Earnings cap out after ${OFFLINE_CAP_HOURS} hours`
+    : `Your crew kept shipping at ${money(World.rate)}/s`;
+  box.classList.remove('hidden');
+
+  el('offline-claim').onclick = () => {
+    const got = claimOffline(report);
+    box.classList.add('hidden');
+    if (got) {
+      chime([620, 830, 1100]);
+      buzz(20);
+      coinBurst(FLOOR_W / 2, FLOOR_H * 0.5, 16);
+      addPop('+' + money(got), FLOOR_W / 2, FLOOR_H * 0.42, COL.gold, true);
+      saveGame();
+    }
+  };
 }
 
 /* ── tutorial ──────────────────────────────────────────────── */

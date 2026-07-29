@@ -25,7 +25,7 @@ const VENUES = [
       {name:'Press',     icon:'🔨', skin:['#b0a3f2','#7f6ad8','#54459b']},
       {name:'Assembler', icon:'⚙️', skin:['#68e0b6','#33b389','#1f7a5c']}] },
 
-  { id:'copper', name:'Copper Mill', tagline:'Wire into motors', scale:25,
+  { id:'copper', name:'Copper Mill', tagline:'Wire into motors', scale:25, modName:'Rush orders', mod:{ gap:0.6, cap:0.6 },
     floorA:'#f9e3d0', floorB:'#f2d5bd', outside:'#c9a98e',
     products:[
       {name:'Copper',   color:'#e08a52', hi:'#ffc9a3', line:'#a3521f'},
@@ -38,7 +38,7 @@ const VENUES = [
       {name:'Winder',   icon:'🌀', skin:['#f0958f','#d1615a','#93332c']},
       {name:'Motorworks',icon:'🔩',skin:['#a8bfe8','#6485c4','#33528f']}] },
 
-  { id:'circuit', name:'Circuit Lab', tagline:'Sand into computers', scale:600,
+  { id:'circuit', name:'Circuit Lab', tagline:'Sand into computers', scale:600, modName:'Precision work', mod:{ speed:0.75, price:1.5 },
     floorA:'#e6f1f7', floorB:'#d7e8f1', outside:'#a9bfcc',
     products:[
       {name:'Silicon',  color:'#9aa7b5', hi:'#e2eaf2', line:'#54616e'},
@@ -51,7 +51,7 @@ const VENUES = [
       {name:'Etcher',   icon:'⚡', skin:['#87c9f7','#3f92d4','#215f92']},
       {name:'Bench',    icon:'🖥️', skin:['#cba8f7','#9163d8','#5b3897']}] },
 
-  { id:'polymer', name:'Polymer Plant', tagline:'Crude into appliances', scale:15000,
+  { id:'polymer', name:'Polymer Plant', tagline:'Crude into appliances', scale:15000, modName:'Bulk contracts', mod:{ cap:1.8, gap:1.3, price:1.15 },
     floorA:'#eaf0e2', floorB:'#dde7d2', outside:'#a8b89b',
     products:[
       {name:'Crude',    color:'#6b6357', hi:'#b8ada0', line:'#3a352d'},
@@ -64,7 +64,7 @@ const VENUES = [
       {name:'Moulder',  icon:'🧊', skin:['#a3e0b0','#5fb875','#2f7a42']},
       {name:'Line',     icon:'🧺', skin:['#9fd6f2','#5aa3cc','#2c6b8f']}] },
 
-  { id:'aero', name:'Aero Yard', tagline:'Alloy into aircraft', scale:400000,
+  { id:'aero', name:'Aero Yard', tagline:'Alloy into aircraft', scale:400000, modName:'Heavy tooling', mod:{ speed:1.3, cap:1.2 },
     floorA:'#efeaf7', floorB:'#e3ddf1', outside:'#b6aec9',
     products:[
       {name:'Alloy',    color:'#a9b4c4', hi:'#e6ecf5', line:'#5b6675'},
@@ -77,7 +77,7 @@ const VENUES = [
       {name:'Turbine',  icon:'🌀', skin:['#ff9d9d','#e35f5f','#9c3232']},
       {name:'Hangar',   icon:'✈️', skin:['#8fdcf5','#43aacd','#22708c']}] },
 
-  { id:'battery', name:'Battery Works', tagline:'Lithium into EVs', scale:10000000,
+  { id:'battery', name:'Battery Works', tagline:'Lithium into EVs', scale:10000000, modName:'Generous suppliers', mod:{ crate:2.2, price:1.1 },
     floorA:'#e6f4ee', floorB:'#d7ece3', outside:'#9fc2b3',
     products:[
       {name:'Lithium',  color:'#c8d4d8', hi:'#eef5f7', line:'#6d7a7f'},
@@ -90,7 +90,7 @@ const VENUES = [
       {name:'Packer',   icon:'📦', skin:['#8fc6ea','#4d8fc4','#265b87']},
       {name:'Garage',   icon:'🚗', skin:['#f5aacb','#d1699a','#8f3663']}] },
 
-  { id:'robot', name:'Robotics Hall', tagline:'Servos into a workforce', scale:250000000,
+  { id:'robot', name:'Robotics Hall', tagline:'Servos into a workforce', scale:250000000, modName:'Automated hauling', mod:{ carry:3, speed:1.1 },
     floorA:'#f0eee6', floorB:'#e4e0d5', outside:'#b0aa9a',
     products:[
       {name:'Servo',    color:'#a8a8b5', hi:'#e6e6f0', line:'#5c5c6b'},
@@ -103,7 +103,7 @@ const VENUES = [
       {name:'Assembly', icon:'🤖', skin:['#a8e2e8','#5aa8b2','#2f6d75']},
       {name:'Academy',  icon:'🧠', skin:['#dcaaf2','#a865c9','#6b3387']} ] },
 
-  { id:'fusion', name:'Fusion Plant', tagline:'Deuterium into power', scale:6000000000,
+  { id:'fusion', name:'Fusion Plant', tagline:'Deuterium into power', scale:6000000000, modName:'High voltage', mod:{ boost:2.5, speed:1.2 },
     floorA:'#e4eef8', floorB:'#d5e3f2', outside:'#9db2c9',
     products:[
       {name:'Deuterium',color:'#8fd8f0', hi:'#cdf0fa', line:'#2f7f9c'},
@@ -116,7 +116,7 @@ const VENUES = [
       {name:'Core',     icon:'☢️', skin:['#ffe0a0','#e0b445','#9c7c12']},
       {name:'Grid',     icon:'🔌', skin:['#96f0c2','#4dbd8a','#227a56']} ] },
 
-  { id:'orbital', name:'Orbital Works', tagline:'Fuel into satellites', scale:150000000000,
+  { id:'orbital', name:'Orbital Works', tagline:'Fuel into satellites', scale:150000000000, modName:'Launch windows', mod:{ gap:1.6, cap:1.6, price:1.9 },
     floorA:'#eae6f8', floorB:'#ded8f2', outside:'#a9a2c9',
     products:[
       {name:'Fuel',     color:'#8ee0a8', hi:'#cdf7da', line:'#348a52'},
@@ -129,7 +129,7 @@ const VENUES = [
       {name:'Silo',     icon:'🚀', skin:['#ffab8f','#e0704a','#9c3f22']},
       {name:'Launchpad',icon:'🛰️', skin:['#a8c6ff','#5f83d8','#2f4a97']} ] },
 
-  { id:'lunar', name:'Lunar Base', tagline:'Regolith into colonies', scale:4000000000000,
+  { id:'lunar', name:'Lunar Base', tagline:'Regolith into colonies', scale:4000000000000, modName:'Low gravity', mod:{ walk:1.7, carry:1 },
     floorA:'#eeeef2', floorB:'#e2e2e8', outside:'#a8a8b2',
     products:[
       {name:'Regolith', color:'#b5b5bd', hi:'#e8e8ee', line:'#66666f'},
@@ -142,7 +142,7 @@ const VENUES = [
       {name:'Dome',     icon:'🏠', skin:['#a8e6d2','#5cb89c','#2f7a63']},
       {name:'Township', icon:'🏙️', skin:['#c2ccf7','#7085d8','#3f4f96']} ] },
 
-  { id:'quantum', name:'Quantum Lab', tagline:'Qubits into minds', scale:100000000000000,
+  { id:'quantum', name:'Quantum Lab', tagline:'Qubits into minds', scale:100000000000000, modName:'Superposition', mod:{ speed:1.8, cap:1.4, gap:0.8 },
     floorA:'#eee6f8', floorB:'#e2d8f2', outside:'#aa9cc9',
     products:[
       {name:'Qubit',    color:'#a8c0ff', hi:'#dde6ff', line:'#4a5fa8'},
@@ -155,7 +155,7 @@ const VENUES = [
       {name:'Lattice',  icon:'🧬', skin:['#a8f7e2','#4dc4a8','#22806d']},
       {name:'Ascender', icon:'🌌', skin:['#ffe2a0','#e0bb45','#9c8012']} ] },
 
-  { id:'dyson', name:'Dyson Yard', tagline:'Panels into a star', scale:2500000000000000,
+  { id:'dyson', name:'Dyson Yard', tagline:'Panels into a star', scale:2500000000000000, modName:'Stellar demand', mod:{ price:2.4, crate:1.5 },
     floorA:'#f7eede', floorB:'#f0e2ca', outside:'#c4ab84',
     products:[
       {name:'Panel',    color:'#ffd66a', hi:'#fff0b5', line:'#a3831a'},
@@ -184,6 +184,18 @@ function applyVenue(i) {
 }
 
 const venue = () => VENUES[Math.min(World.venue | 0, VENUES.length - 1)];
+
+/* Per-factory rules. Each key defaults to neutral, and values above 1 always
+   mean "more of that thing" so the tables read the same way everywhere. */
+const vmod = () => venue().mod || {};
+const modSpeed = () => vmod().speed || 1;   // machine speed
+const modWalk  = () => vmod().walk  || 1;   // worker speed
+const modCarry = () => vmod().carry || 0;   // extra items per trip
+const modGap   = () => vmod().gap   || 1;   // time between trucks
+const modCap   = () => vmod().cap   || 1;   // order size
+const modPrice = () => vmod().price || 1;   // what goods sell for
+const modCrate = () => vmod().crate || 1;   // crate frequency
+const modBoost = () => vmod().boost || 1;   // boost duration
 const venueScale = () => venue().scale;
 const nextVenue = () => VENUES[Math.min((World.venue | 0) + 1, VENUES.length - 1)];
 const atLastVenue = () => (World.venue | 0) >= VENUES.length - 1;
@@ -262,10 +274,32 @@ const milestoneCount = level => Math.floor(level / MILESTONE_EVERY);
 const isMilestone = level => level > 0 && level % MILESTONE_EVERY === 0;
 const toMilestone = level => MILESTONE_EVERY - (level % MILESTONE_EVERY);
 
-const stationCost = (type, level) => Math.floor(STATIONS[type].upBase * Math.pow(1.19, level - 1));
+const COST_GROWTH = 1.19;
+const stationCost = (type, level) => Math.floor(STATIONS[type].upBase * Math.pow(COST_GROWTH, level - 1));
+
+/* Costs are geometric, so bulk buys use the closed form rather than looping —
+   at MAX with quintillions of cash a loop would run for ever. */
+function bulkCost(type, level, n) {
+  if (n <= 0) return 0;
+  const first = STATIONS[type].upBase * Math.pow(COST_GROWTH, level - 1);
+  return Math.floor(first * (Math.pow(COST_GROWTH, n) - 1) / (COST_GROWTH - 1));
+}
+
+const BULK_LIMIT = 500;                  // one purchase never buys more than this
+
+function bulkAffordable(type, level, cash) {
+  const first = STATIONS[type].upBase * Math.pow(COST_GROWTH, level - 1);
+  if (cash < first) return 0;
+  const n = Math.log(1 + (cash * (COST_GROWTH - 1)) / first) / Math.log(COST_GROWTH);
+  let k = Math.min(BULK_LIMIT, Math.floor(n));
+  // Guard the edges of the floating-point maths in both directions.
+  while (k > 0 && bulkCost(type, level, k) > cash) k--;
+  while (k < BULK_LIMIT && bulkCost(type, level, k + 1) <= cash) k++;
+  return k;
+}
 const padCost = i => Math.round(PADS[i].cost * venueScale());
 const stationTime = (type, level) =>
-  STATIONS[type].time / ((1 + (level - 1) * 0.09) * milestoneMult(level));
+  STATIONS[type].time / ((1 + (level - 1) * 0.09) * milestoneMult(level) * modSpeed());
 const stationCap  = level => 3 + Math.floor((level - 1) / 4);
 
 /* ── Levels ────────────────────────────────────────────────── */

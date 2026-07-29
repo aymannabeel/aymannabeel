@@ -258,6 +258,67 @@ html, body {
 }
 @keyframes boostGlow { 0%,100%{transform:scale(1)} 50%{transform:scale(1.05)} }
 
+/* Compact ×1 / ×10 / MAX toggle. */
+.buymode {
+  font-family:inherit; font-size:13px; font-weight:900;
+  color:var(--ink);
+  background:linear-gradient(180deg,#fff6e2,var(--card-2));
+}
+.buymode.max {
+  background:linear-gradient(180deg,#ffd971,var(--gold));
+  color:#5a3f00; box-shadow:0 4px 0 var(--gold-d), 0 7px 14px rgba(217,150,20,.3);
+}
+
+.head-btns { display:flex; gap:7px; }
+.head-btns .x { display:grid; place-items:center; }
+.head-btns .x svg { width:17px; height:17px; fill:currentColor; }
+.head-btns .x.off { color:#c9bda2; }
+
+.upgrade-all {
+  width:100%; margin-bottom:11px;
+  border:2px solid #fff; border-radius:14px; padding:12px;
+  font-family:inherit; font-size:14px; font-weight:900; color:#fff;
+  background:linear-gradient(180deg,#5ce0ad,var(--mint));
+  box-shadow:0 4px 0 var(--mint-d);
+  text-shadow:0 1px 0 rgba(0,0,0,.15);
+}
+.upgrade-all:active { transform:translateY(4px); box-shadow:0 0 0 var(--mint-d); }
+.upgrade-all:disabled { background:var(--card-2); color:#b3a288; box-shadow:0 4px 0 var(--edge); text-shadow:none; }
+
+.lad-mod {
+  display:inline-block; margin-top:4px;
+  font-size:10.5px; font-weight:900; color:#5a3f00;
+  background:var(--gold); border-radius:6px; padding:2px 7px;
+  box-shadow:0 2px 0 var(--gold-d);
+}
+
+/* ── Welcome-back report ─────────────────────────────────── */
+#offline {
+  position:fixed; inset:0; z-index:22;
+  background:rgba(74,56,38,.5);
+  backdrop-filter:blur(5px); -webkit-backdrop-filter:blur(5px);
+  display:grid; place-items:center; padding:22px;
+  transition:opacity .2s;
+}
+#offline.hidden { opacity:0; pointer-events:none; }
+.offline-card {
+  width:100%; max-width:330px; text-align:center;
+  background:var(--cream); border:3px solid #fff; border-radius:24px;
+  padding:22px 20px 18px;
+  box-shadow:0 8px 0 var(--edge), 0 16px 34px rgba(74,56,38,.35);
+  animation:slideUp .28s cubic-bezier(.2,1.1,.3,1);
+}
+.offline-ico { font-size:44px; line-height:1; }
+.offline-card h2 { font-size:19px; font-weight:900; color:var(--ink); margin-top:6px; }
+.offline-time { font-size:12.5px; font-weight:800; color:var(--ink-dim); margin-top:3px; }
+.offline-cash {
+  font-size:34px; font-weight:900; color:var(--gold);
+  -webkit-text-stroke:4px #fff; paint-order:stroke fill;
+  text-shadow:0 4px 0 var(--gold-d);
+  margin:13px 0 4px;
+}
+.offline-sub { font-size:11.5px; font-weight:700; color:var(--ink-dim); margin-bottom:14px; }
+
 .collect {
   flex:0 1 auto; min-width:0;
   border:2px solid #fff; border-radius:999px;
@@ -455,6 +516,14 @@ html, body {
   box-shadow:0 4px 0 var(--gold-d);
 }
 .danger { background:#ffe3de; color:var(--coral-d); box-shadow:0 4px 0 var(--coral-d); font-size:13.5px; }
+
+/* Narrow phones: shrink the two pills rather than clipping their labels. */
+@media (max-width:389px) {
+  #bottombar { gap:5px; padding:0 6px; }
+  .boost, .collect { padding:12px 10px; font-size:12px; }
+  .round { width:46px; height:46px; }
+  .shop-ico { font-size:21px; }
+}
 
 @media (min-height:780px) {
   .tool { padding:9px 2px 7px; }
