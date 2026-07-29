@@ -3,22 +3,99 @@
    An idle tycoon: stations produce, workers carry, trucks pay.
    ────────────────────────────────────────────────────────── */
 
-/* The production chain. Each station turns the previous product into the
-   next one, and every step is worth far more than the one before it. */
-const PRODUCTS = [
-  { id: 'ore',    name: 'Ore',    value: 8,   color: '#8fa3bd', hi: '#dfe9f5', line: '#4d5f7a' },
-  { id: 'ingot',  name: 'Ingot',  value: 38,  color: '#f0803a', hi: '#ffc79c', line: '#a34a17' },
-  { id: 'plate',  name: 'Plate',  value: 175, color: '#f5c525', hi: '#ffeaa0', line: '#a37c0a' },
-  { id: 'gadget', name: 'Gadget', value: 850, color: '#33c8e0', hi: '#b0f2fb', line: '#187e93' },
+/* ── Venues ────────────────────────────────────────────────── */
+/* Each prestige moves the whole operation to a new themed factory with its
+   own products, machines and palette — the long-run progression. */
+
+const BASE_VALUES = [8, 38, 175, 850];       // per stage, before the venue scale
+const ST_TIME     = [2.4, 2.8, 3.2, 3.6];
+const ST_UPBASE   = [90, 700, 18000, 420000];
+
+const VENUES = [
+  {
+    id: 'iron', name: 'Iron Works', tagline: 'Rock into gadgets', scale: 1,
+    floorA: '#f6e7c6', floorB: '#efdcb5', outside: '#c9bda2',
+    products: [
+      { name: 'Ore',      color: '#8fa3bd', hi: '#dfe9f5', line: '#4d5f7a' },
+      { name: 'Ingot',    color: '#f0803a', hi: '#ffc79c', line: '#a34a17' },
+      { name: 'Plate',    color: '#f5c525', hi: '#ffeaa0', line: '#a37c0a' },
+      { name: 'Gadget',   color: '#33c8e0', hi: '#b0f2fb', line: '#187e93' },
+    ],
+    stations: [
+      { name: 'Drill',     icon: '⛏️', skin: ['#a8bcd6', '#6d84a5', '#41536e'] },
+      { name: 'Furnace',   icon: '🔥', skin: ['#ffa268', '#ef6b3a', '#a83f1c'] },
+      { name: 'Press',     icon: '🔨', skin: ['#b0a3f2', '#7f6ad8', '#54459b'] },
+      { name: 'Assembler', icon: '⚙️', skin: ['#68e0b6', '#33b389', '#1f7a5c'] },
+    ],
+  },
+  {
+    id: 'circuit', name: 'Circuit Lab', tagline: 'Sand into computers', scale: 30,
+    floorA: '#e6f1f7', floorB: '#d7e8f1', outside: '#a9bfcc',
+    products: [
+      { name: 'Silicon',  color: '#9aa7b5', hi: '#e2eaf2', line: '#54616e' },
+      { name: 'Wafer',    color: '#7fd0a8', hi: '#c8f2df', line: '#33805f' },
+      { name: 'Chip',     color: '#5fb2f0', hi: '#c2e5ff', line: '#2a6ba3' },
+      { name: 'Computer', color: '#b98cf0', hi: '#e3d0ff', line: '#6a3fa8' },
+    ],
+    stations: [
+      { name: 'Quarry',  icon: '🪨', skin: ['#c3cedb', '#8b99a8', '#5a6673'] },
+      { name: 'Puller',  icon: '💧', skin: ['#8fe3bd', '#43b98b', '#22755a'] },
+      { name: 'Etcher',  icon: '⚡', skin: ['#87c9f7', '#3f92d4', '#215f92'] },
+      { name: 'Bench',   icon: '🖥️', skin: ['#cba8f7', '#9163d8', '#5b3897'] },
+    ],
+  },
+  {
+    id: 'aero', name: 'Aero Yard', tagline: 'Alloy into aircraft', scale: 900,
+    floorA: '#efeaf7', floorB: '#e3ddf1', outside: '#b6aec9',
+    products: [
+      { name: 'Alloy',    color: '#a9b4c4', hi: '#e6ecf5', line: '#5b6675' },
+      { name: 'Panel',    color: '#f2a06a', hi: '#ffd0ad', line: '#a55b2a' },
+      { name: 'Engine',   color: '#ef7b7b', hi: '#ffc3c3', line: '#a33c3c' },
+      { name: 'Aircraft', color: '#6fd0ef', hi: '#c3edfa', line: '#28809c' },
+    ],
+    stations: [
+      { name: 'Smelter', icon: '🏭', skin: ['#c4cedd', '#8794a6', '#57626f'] },
+      { name: 'Shaper',  icon: '🪚', skin: ['#ffb587', '#e88347', '#a3521f'] },
+      { name: 'Turbine', icon: '🌀', skin: ['#ff9d9d', '#e35f5f', '#9c3232'] },
+      { name: 'Hangar',  icon: '✈️', skin: ['#8fdcf5', '#43aacd', '#22708c'] },
+    ],
+  },
+  {
+    id: 'orbital', name: 'Orbital Works', tagline: 'Fuel into satellites', scale: 40000,
+    floorA: '#eae6f8', floorB: '#ded8f2', outside: '#a9a2c9',
+    products: [
+      { name: 'Fuel',      color: '#8ee0a8', hi: '#cdf7da', line: '#348a52' },
+      { name: 'Module',    color: '#f2d06a', hi: '#ffeeb5', line: '#a3841a' },
+      { name: 'Rocket',    color: '#ef8a6a', hi: '#ffcbb8', line: '#a34728' },
+      { name: 'Satellite', color: '#8fb5ff', hi: '#d3e2ff', line: '#3a5aa8' },
+    ],
+    stations: [
+      { name: 'Refinery',   icon: '⛽', skin: ['#a8e8bd', '#5cba7d', '#2f7a4a'] },
+      { name: 'Fabricator', icon: '🧱', skin: ['#ffe08f', '#e0b53f', '#9c7a12'] },
+      { name: 'Silo',       icon: '🚀', skin: ['#ffab8f', '#e0704a', '#9c3f22'] },
+      { name: 'Launchpad',  icon: '🛰️', skin: ['#a8c6ff', '#5f83d8', '#2f4a97'] },
+    ],
+  },
 ];
 
-/* A station of type k makes PRODUCTS[k] and eats PRODUCTS[k-1]. */
-const STATIONS = [
-  { id: 'drill',     name: 'Drill',     icon: '⛏️', time: 2.4, upBase: 90,     skin: ['#a8bcd6', '#6d84a5', '#41536e'] },
-  { id: 'furnace',   name: 'Furnace',   icon: '🔥', time: 2.8, upBase: 700,    skin: ['#ffa268', '#ef6b3a', '#a83f1c'] },
-  { id: 'press',     name: 'Press',     icon: '🔨', time: 3.2, upBase: 18000,  skin: ['#b0a3f2', '#7f6ad8', '#54459b'] },
-  { id: 'assembler', name: 'Assembler', icon: '⚙️', time: 3.6, upBase: 420000, skin: ['#68e0b6', '#33b389', '#1f7a5c'] },
-];
+/* PRODUCTS and STATIONS are filled in from the active venue. They are mutated
+   in place so every existing reference keeps pointing at the live tables. */
+const PRODUCTS = [];
+const STATIONS = [];
+
+function applyVenue(i) {
+  const v = VENUES[Math.min(i | 0, VENUES.length - 1)];
+  PRODUCTS.length = 0;
+  v.products.forEach((p, k) => PRODUCTS.push({ ...p, value: Math.round(BASE_VALUES[k] * v.scale) }));
+  STATIONS.length = 0;
+  v.stations.forEach((st, k) => STATIONS.push({ ...st, time: ST_TIME[k], upBase: Math.round(ST_UPBASE[k] * v.scale) }));
+  return v;
+}
+
+const venue = () => VENUES[Math.min(World.venue | 0, VENUES.length - 1)];
+const venueScale = () => venue().scale;
+const nextVenue = () => VENUES[Math.min((World.venue | 0) + 1, VENUES.length - 1)];
+const atLastVenue = () => (World.venue | 0) >= VENUES.length - 1;
 
 /* ── Floor layout ──────────────────────────────────────────── */
 /* Measured in tiles. The whole floor is scaled to fit the phone screen, so
@@ -78,13 +155,15 @@ const GLOBALS = [
     effect: n => 1 + n * 0.12, label: n => `+${Math.round(n * 12)}% prices` },
 ];
 
-const globalCost = (g, n) => Math.floor(g.base * Math.pow(g.growth, n));
+const globalCost = (g, n) => Math.floor(g.base * Math.pow(g.growth, n) * venueScale());
 
-const AUTOCOLLECT_COST = 30000;
+const AUTOCOLLECT_BASE = 30000;
+const autocollectCost = () => Math.floor(AUTOCOLLECT_BASE * venueScale());
 const AUTOCOLLECT_LEVEL = 6;
 
 /* Station upgrades follow a classic idle curve — always affordable soon. */
 const stationCost = (type, level) => Math.floor(STATIONS[type].upBase * Math.pow(1.19, level - 1));
+const padCost = i => Math.round(PADS[i].cost * venueScale());
 const stationTime = (type, level) => STATIONS[type].time / (1 + (level - 1) * 0.09);
 const stationCap  = level => 3 + Math.floor((level - 1) / 4);
 
@@ -93,7 +172,8 @@ const xpForLevel = n => Math.floor(140 * Math.pow(1.52, n - 1));
 
 /* ── Prestige ──────────────────────────────────────────────── */
 const PRESTIGE_AT = 750000;
-const blueprintsFor = earned => Math.floor(Math.sqrt(earned / PRESTIGE_AT));
+const prestigeAt = () => PRESTIGE_AT * venueScale();
+const blueprintsFor = earned => Math.floor(Math.sqrt(earned / prestigeAt()));
 const blueprintBonus = bp => 1 + bp * 0.25;
 
 /* ── Idle ──────────────────────────────────────────────────── */

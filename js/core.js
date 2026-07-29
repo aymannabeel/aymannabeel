@@ -20,6 +20,7 @@ const World = {
   globals: {},           // { hire: 2, boots: 5, ... }
   autocollect: false,
 
+  venue: 0,
   blueprints: 0,
   prestiges: 0,
 
@@ -80,13 +81,13 @@ function padUnlocked(i) {
 function canBuild(i) {
   if (World.stations[i]) return 'Already built';
   if (!padUnlocked(i)) return `Needs level ${PADS[i].level}`;
-  if (World.money < PADS[i].cost) return `Need ${money(PADS[i].cost)}`;
+  if (World.money < padCost(i)) return `Need ${money(padCost(i))}`;
   return null;
 }
 
 function buildStation(i) {
   if (canBuild(i)) return false;
-  World.money -= PADS[i].cost;
+  World.money -= padCost(i);
   World.stations[i] = {
     pad: i, type: PADS[i].type, level: 1,
     in: 0, out: 0, inRes: 0, outRes: 0,
@@ -122,8 +123,8 @@ function buyGlobal(id) {
 
 function buyAutocollect() {
   if (World.autocollect) return false;
-  if (World.level < AUTOCOLLECT_LEVEL || World.money < AUTOCOLLECT_COST) return false;
-  World.money -= AUTOCOLLECT_COST;
+  if (World.level < AUTOCOLLECT_LEVEL || World.money < autocollectCost()) return false;
+  World.money -= autocollectCost();
   World.autocollect = true;
   return true;
 }
@@ -438,9 +439,12 @@ function prestige() {
   if (gain <= 0) return 0;
   const bp = World.blueprints + gain;
   const pr = World.prestiges + 1;
-  newGame();
+  const auto = World.autocollect;              // a convenience, not progress
+  const to = Math.min((World.venue | 0) + 1, VENUES.length - 1);
+  newGame(to);
   World.blueprints = bp;
   World.prestiges = pr;
+  World.autocollect = auto;
   return gain;
 }
 
@@ -466,7 +470,7 @@ function saveGame() {
       money: World.money, earned: World.earned, shipped: World.shipped,
       level: World.level, xp: World.xp,
       globals: World.globals, auto: World.autocollect,
-      bp: World.blueprints, pr: World.prestiges,
+      venue: World.venue, bp: World.blueprints, pr: World.prestiges,
       rate: World.rate,
       dock: World.dock.store,
       seen: Date.now(),
@@ -480,7 +484,7 @@ function loadGame() {
   try { d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { d = null; }
   if (!d || d.v !== 3) return false;
 
-  newGame();
+  newGame(d.venue | 0);
   World.money = d.money ?? 250;
   World.earned = d.earned || 0;
   World.shipped = d.shipped || 0;
@@ -509,7 +513,9 @@ function loadGame() {
   return true;
 }
 
-function newGame() {
+function newGame(venueIndex) {
+  World.venue = Math.min(Math.max(0, venueIndex | 0), VENUES.length - 1);
+  applyVenue(World.venue);
   World.stations = new Array(PADS.length).fill(null);
   World.workers.length = 0;
   World.trucks.length = 0;

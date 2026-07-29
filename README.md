@@ -20,14 +20,24 @@ earning while you're away.
 ## The chain
 
 Every machine feeds the next, and only the deepest one you own ships to the
-dock — so unlocking a tier upgrades your entire business at once.
+dock — so unlocking a tier upgrades your entire business at once. In the
+opening factory that runs ⛏️ Drill → 🔥 Furnace → 🔨 Press → ⚙️ Assembler,
+turning $8 ore into $850 gadgets.
 
-| Machine | Makes | Worth |
+## Factories
+
+Moving on retools everything: new machines, new products, a new palette, and
+prices an order of magnitude higher.
+
+| Factory | Chain | Scale |
 | --- | --- | --- |
-| ⛏️ Drill | Ore | $8 |
-| 🔥 Furnace | Ingot | $38 |
-| 🔨 Press | Plate | $175 |
-| ⚙️ Assembler | Gadget | $850 |
+| Iron Works | Ore → Ingot → Plate → Gadget | 1× |
+| Circuit Lab | Silicon → Wafer → Chip → Computer | 30× |
+| Aero Yard | Alloy → Panel → Engine → Aircraft | 900× |
+| Orbital Works | Fuel → Module → Rocket → Satellite | 40,000× |
+
+You keep your Blueprints and your Cash Magnet across a move; machines,
+upgrades and cash reset.
 
 ## What you tap
 

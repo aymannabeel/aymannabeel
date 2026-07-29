@@ -200,7 +200,8 @@ function drawPops(now) {
 function draw(now) {
   HIT.length = 0;
 
-  ctx.fillStyle = COL.outside;
+  const V = venue();
+  ctx.fillStyle = V.outside;
   ctx.fillRect(0, 0, VW, VH);
 
   drawFloor(now);
@@ -229,15 +230,16 @@ function draw(now) {
 function drawFloor(now) {
   const x = sx(0), y = sy(0), w = ss(FLOOR_W), h = ss(FLOOR_H);
 
+  const V = venue();
   ctx.fillStyle = COL.shadow;
   rr(x, y + 8, w, h, ss(0.35)); ctx.fill();
-  ctx.fillStyle = COL.floorA;
+  ctx.fillStyle = V.floorA;
   rr(x, y, w, h, ss(0.35)); ctx.fill();
 
   ctx.save();
   rr(x, y, w, h, ss(0.35)); ctx.clip();
   const t = ss(1);
-  ctx.fillStyle = COL.floorB;
+  ctx.fillStyle = V.floorB;
   for (let gy = 0; gy < FLOOR_H + 1; gy++) {
     for (let gx = 0; gx < FLOOR_W + 1; gx++) {
       if ((gx + gy) & 1) ctx.fillRect(x + gx * t, y + gy * t, t + 1, t + 1);
@@ -302,7 +304,7 @@ function drawBays() {
     const x = sx(b.x), y = sy(b.y), w = ss(BAY_W), h = ss(BAY_H);
     ctx.save();
     ctx.setLineDash([ss(0.18), ss(0.14)]);
-    ctx.strokeStyle = open ? '#b3a68b' : '#c9bda2';
+    ctx.strokeStyle = open ? 'rgba(90,70,45,.45)' : 'rgba(90,70,45,.25)';
     ctx.lineWidth = Math.max(2, ss(0.05));
     ctx.globalAlpha = open ? 0.8 : 0.4;
     rr(x, y, w, h, ss(0.2)); ctx.stroke();
@@ -557,10 +559,10 @@ function drawUpgradeBubble(st, now) {
 
 function drawBuildBubble(i, now) {
   const p = PADS[i];
-  const can = World.money >= p.cost;
+  const can = World.money >= padCost(i);
   const lift = can ? Math.sin(now * 0.005 + i) * 2 : 0;
   bubble(sx(p.x + ST_SIZE / 2), sy(p.y + ST_SIZE) + lift,
-    money(p.cost), 'BUILD ' + STATIONS[p.type].name.toUpperCase(), can, 'build', i, COL.gold);
+    money(padCost(i)), 'BUILD ' + STATIONS[p.type].name.toUpperCase(), can, 'build', i, COL.gold);
 }
 
 /* ── cash piles ────────────────────────────────────────────── */

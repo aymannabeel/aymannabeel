@@ -76,7 +76,7 @@ function updateHUD() {
   }
   const need = xpForLevel(World.level);
   el('xpfill').style.width = Math.min(100, (World.xp / need) * 100) + '%';
-  el('xptext').textContent = `${fmt(World.xp)} / ${fmt(need)} XP`;
+  el('xptext').textContent = `${venue().name} · ${fmt(World.xp)} / ${fmt(need)} XP`;
 
   el('badge-shop').classList.toggle('alert', shopHasSomething());
   el('btn-collect').classList.toggle('hidden', World.cash.length < 2 || World.autocollect);
@@ -100,7 +100,7 @@ function shopHasSomething() {
     if (g.max !== undefined && n >= g.max) continue;
     if (World.money >= globalCost(g, n)) return true;
   }
-  if (!World.autocollect && World.level >= AUTOCOLLECT_LEVEL && World.money >= AUTOCOLLECT_COST) return true;
+  if (!World.autocollect && World.level >= AUTOCOLLECT_LEVEL && World.money >= autocollectCost()) return true;
   return pendingBlueprints() > 0;
 }
 
@@ -148,11 +148,11 @@ function upgradesHTML() {
   const gated = World.level < AUTOCOLLECT_LEVEL;
   h += row({
     kind: 'auto', id: 'auto', owned: World.autocollect,
-    can: !World.autocollect && !gated && World.money >= AUTOCOLLECT_COST,
+    can: !World.autocollect && !gated && World.money >= autocollectCost(),
     icon: '🧲', name: 'Cash Magnet',
     tag: gated && !World.autocollect ? `needs Lv ${AUTOCOLLECT_LEVEL}` : '',
     desc: 'Collects every payout for you, forever',
-    price: gated ? `Lv ${AUTOCOLLECT_LEVEL}` : money(AUTOCOLLECT_COST),
+    price: gated ? `Lv ${AUTOCOLLECT_LEVEL}` : money(autocollectCost()),
   });
   return h;
 }
@@ -160,19 +160,32 @@ function upgradesHTML() {
 function prestigeHTML() {
   const gain = pendingBlueprints();
   const pct = Math.round((blueprintBonus(World.blueprints) - 1) * 100);
-  const next = PRESTIGE_AT * Math.pow(World.blueprints + 1, 2);
-  return `<p class="hint">Open a brand new factory and keep permanent Blueprints. Machines, upgrades and cash reset.</p>
+  const need = prestigeAt() * Math.pow(World.blueprints + 1, 2);
+  const nxt = nextVenue();
+  const last = atLastVenue();
+
+  const preview = last
+    ? `<p class="hint">You have reached the final factory. Rebuilding <b>${venue().name}</b> still banks Blueprints.</p>`
+    : `<div class="venue-next">
+         <div class="venue-name">${nxt.name}</div>
+         <div class="venue-tag">${nxt.tagline}</div>
+         <div class="venue-chain">${nxt.products.map(p => p.name).join(' → ')}</div>
+         <div class="venue-mult">Everything is worth <b>${fmt(nxt.scale / venue().scale)}×</b> more</div>
+       </div>`;
+
+  return `<p class="hint">Move the whole operation to a new factory. You keep permanent Blueprints and your Cash Magnet; machines, upgrades and cash reset.</p>
+    ${preview}
     <div class="prestige">
       <div class="bp-count">${World.blueprints}</div>
       <div class="bp-label">Blueprints · +${pct}% income</div>
       <div class="bp-stats">
-        <div><span>${money(World.earned)}</span><small>earned this run</small></div>
+        <div><span>${money(World.earned)}</span><small>earned here</small></div>
         <div><span>${fmt(World.shipped)}</span><small>items shipped</small></div>
-        <div><span>${World.prestiges}</span><small>factories</small></div>
+        <div><span>${World.prestiges}</span><small>moves</small></div>
       </div>
       ${gain > 0
-        ? `<button class="wide primary" data-buy="prestige" data-id="go">New factory · +${gain} Blueprint${gain > 1 ? 's' : ''}</button>`
-        : `<button class="wide" disabled>Earn ${money(next)} total to move on</button>`}
+        ? `<button class="wide primary" data-buy="prestige" data-id="go">${last ? 'Rebuild' : 'Move to ' + nxt.name} · +${gain} Blueprint${gain > 1 ? 's' : ''}</button>`
+        : `<button class="wide" disabled>Earn ${money(need)} here to move on</button>`}
     </div>`;
 }
 
@@ -188,7 +201,7 @@ function onBuy(kind, id) {
     const gain = prestige();
     if (gain) {
       ok = true;
-      banner('NEW FACTORY', `+${gain} Blueprint${gain > 1 ? 's' : ''}`);
+      banner(venue().name.toUpperCase(), `${venue().tagline} · +${gain} Blueprint${gain > 1 ? 's' : ''}`);
       Cam.shake = 22;
       confetti(FLOOR_W / 2, FLOOR_H / 2, 34);
     }
