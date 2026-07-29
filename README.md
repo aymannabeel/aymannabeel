@@ -1,6 +1,9 @@
 # Factory Forge
 
-A tiny mobile factory-automation game. Mine → transport → store → sell → expand.
+A bright, chunky mobile factory tycoon. Mine → transport → refine → sell → expand.
+
+Four materials, four processing stages, unlockable map zones, levels, an upgrade
+shop and prestige — wrapped in a soft cream-and-candy art style.
 
 No install, no build step, no dependencies — open `index.html` in a phone browser
 and play. Progress saves to `localStorage`.

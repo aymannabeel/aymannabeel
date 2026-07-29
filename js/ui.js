@@ -93,7 +93,7 @@ function updateHUD() {
   el('xpfill').style.width = Math.min(100, (World.xp / need) * 100) + '%';
   el('xptext').textContent = `${fmt(World.xp)} / ${fmt(need)} XP`;
 
-  el('rate').textContent = Math.round(World.rate) + '/min';
+  el('rate').textContent = fmt(World.rate) + '/m';
   el('badge-shop').classList.toggle('alert', hasAffordableUpgrade());
 }
 
@@ -365,12 +365,9 @@ function initUI() {
     Cam.shake = 16;
     chime([660, 880, 1170]);
     buzz([12, 40, 18]);
-    for (let i = 0; i < 3; i++) {
-      setTimeout(() => burst(
-        Math.floor(screenToWorldX(VW / 2) / TILE),
-        Math.floor(screenToWorldY(VH / 2) / TILE),
-        COL.amber, 14, 130), i * 90);
-    }
+    const cx = screenToWorldX(VW / 2) / TILE, cy = screenToWorldY(VH * 0.4) / TILE;
+    confetti(cx, cy, 30);
+    setTimeout(() => confetti(cx, cy, 20), 160);
   };
 
   Events.sold = (cash, quiet) => {
@@ -378,10 +375,14 @@ function initUI() {
       chime([720, 960], 60);
       buzz(20);
       toast(`Sold for ${money(cash)}`, 'good');
+      // Coins fly out of the boxes that actually emptied.
+      for (const b of World.buildings) {
+        if (b.type === 'box') coinBurst(b.x, b.y, 6);
+      }
     }
     addPop('+' + money(cash),
       screenToWorldX(VW / 2) / TILE,
-      screenToWorldY(VH * 0.34) / TILE, COL.amber, !quiet);
+      screenToWorldY(VH * 0.34) / TILE, COL.gold, !quiet);
   };
 
   Events.produced = (b, res) => {

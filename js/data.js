@@ -5,13 +5,17 @@
 
 /* Four materials, each richer than the last. A zone is gated behind the
    previous one, so the map itself is the progression track. */
+/* `ground` paints the floor of a deposit, `rock` the boulders sitting on it,
+   `color`/`hi`/`line` draw the item once it is on a belt. */
 const BASES = [
-  /* `dust` tints the terrain, `color` the item itself — iron rock is rusty
-     even though an iron ingot is steel-grey. */
-  { id: 'iron',     name: 'Iron',     zone: 'Iron Basin',     color: '#b3c2d6', hi: '#e6eefb', dust: '#8a5a30', v: 6   },
-  { id: 'copper',   name: 'Copper',   zone: 'Copper Ridge',   color: '#d9834b', hi: '#ffc396', dust: '#a35f33', v: 24  },
-  { id: 'gold',     name: 'Gold',     zone: 'Gold Flats',     color: '#e8bc43', hi: '#fff0b0', dust: '#a8862a', v: 95  },
-  { id: 'titanium', name: 'Titanium', zone: 'Titanium Rift',  color: '#54cdf0', hi: '#c6f4ff', dust: '#2f8ba8', v: 420 },
+  { id: 'iron',     name: 'Iron',     zone: 'Iron Basin',
+    ground: '#b9c6d8', rock: '#7d90ab', color: '#8fa3bd', hi: '#dfe9f5', line: '#4d5f7a', v: 6   },
+  { id: 'copper',   name: 'Copper',   zone: 'Copper Ridge',
+    ground: '#f5b98d', rock: '#e07a3c', color: '#f0803a', hi: '#ffc79c', line: '#a34a17', v: 24  },
+  { id: 'gold',     name: 'Gold',     zone: 'Gold Flats',
+    ground: '#f7dd93', rock: '#e8b81f', color: '#f5c525', hi: '#ffeaa0', line: '#a37c0a', v: 95  },
+  { id: 'titanium', name: 'Titanium', zone: 'Titanium Rift',
+    ground: '#a7e6f2', rock: '#39bfd8', color: '#33c8e0', hi: '#b0f2fb', line: '#187e93', v: 420 },
 ];
 
 /* Each stage is one machine deeper into the production line and worth
