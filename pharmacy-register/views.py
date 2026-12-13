@@ -4,11 +4,13 @@ import io
 import os
 import sqlite3
 import tempfile
+import urllib.parse
 
 from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template,
                    request, send_file, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import barcodes
 import db
 import exports
 import ledger
@@ -36,10 +38,14 @@ def branch_name(branch_id):
 
 
 def drug_list(branch_id):
+    """Active drugs for the picker. Codes: international (global) + B-Connect codes of THIS branch only."""
     bal = ledger.balances(get_db(), branch_id)
+    codes = barcodes.codes_by_drug(get_db(), branch_id)
+    empty = {"intl": [], "bconnect": []}
     return [dict(id=d["id"], code=d["code"], name=d["trade_name"], ingredient=d["ingredient"],
                  strength=d["strength"], main=d["main_unit"], sub=d["sub_unit"], spm=d["sub_per_main"],
-                 tabs=d["tabs_per_sub"], min=d["min_stock"], balance=bal.get((branch_id, d["id"]), 0))
+                 tabs=d["tabs_per_sub"], min=d["min_stock"], balance=bal.get((branch_id, d["id"]), 0),
+                 bi=codes.get(d["id"], empty)["intl"], bb=codes.get(d["id"], empty)["bconnect"])
             for d in get_db().execute("SELECT * FROM drugs WHERE active=1 ORDER BY trade_name")]
 
 
@@ -67,7 +73,9 @@ def audit(action, details=""):
 @bp.app_context_processor
 def banners():
     out = {"TYPE_LABELS": TYPE_LABELS, "banners": [], "dfmt": ledger.dfmt, "mfmt": ledger.mfmt,
-           "entered": ledger.entered_text, "fmt_qty": ledger.fmt_qty}
+           "entered": ledger.entered_text, "fmt_qty": ledger.fmt_qty,
+           "stopped_codes": lambda branch_id: barcodes.stopped_codes(get_db(), branch_id),
+           "BC_KINDS": barcodes.KINDS}
     u = g.get("user")
     if not u:
         return out
@@ -202,6 +210,22 @@ def api_balance():
     return jsonify(balance=bal, text=ledger.dfmt(drug, bal))
 
 
+@bp.route("/api/barcode")
+@login_required(*STAFF)
+def api_barcode():
+    """Server-side resolve of a scan (same rules as the page): international, then this branch's B-Connect."""
+    branch_id = scope_branch(request.args.get("branch"), allow_all=True)
+    hit = barcodes.resolve(get_db(), request.args.get("code", ""), branch_id)
+    if not hit:
+        return jsonify(found=False, msg="الباركود غير مسجل لأي صنف",
+                       intl_only=branch_id is None)
+    d = hit["drug"]
+    if not d["active"]:
+        return jsonify(found=False, stopped=True, msg=f"الصنف «{d['trade_name']}» موقوف (غير مفعّل)")
+    return jsonify(found=True, drug_id=d["id"], name=d["trade_name"], kind=hit["kind"],
+                   expiry=hit["scan"]["expiry"], batch=hit["scan"]["batch"])
+
+
 @bp.route("/api/customer")
 @login_required(*STAFF)
 def api_customer():
@@ -260,6 +284,10 @@ def ops():
             where = f" إلى {branch_name(to)}" if op == "transfer" else ""
             flash(f"تم تسجيل {TYPE_LABELS['transfer_out' if op == 'transfer' else op]} رقم {mid}{where}: "
                   f"{ledger.entered_text(m)} {d['trade_name']}. الرصيد الجديد: {ledger.dfmt(d, bal)}", "ok")
+            if op == "transfer":
+                note = sticker_reminder(con, d, branch_id, to)
+                if note:
+                    flash(note, "warn")
             return redirect(url_for("main.ops", op=op, branch=branch_id if g.user["role"] == "admin" else None))
         except (LedgerError, ValueError) as exc:
             error = str(exc) if isinstance(exc, LedgerError) else "بيانات غير صحيحة"
@@ -275,6 +303,18 @@ def ops():
                            late_hours=db.get_setting(con, "late_window_hours")), (400 if error else 200)
 
 
+def sticker_reminder(con, drug, src, dst):
+    """B-Connect codes are per branch: warn when the source sticker is not valid at the destination."""
+    c = barcodes.codes_by_drug(con, all_branches=True).get(drug["id"], {}).get("bc_by_branch", {})
+    a, b = c.get(src, []), c.get(dst, [])
+    if not a or set(a) == set(b):
+        return None
+    tail = (f"كوده في {branch_name(dst)}: {barcodes.joined(b)}." if b else
+            f"ولا يوجد كود بي كونيكت لهذا الصنف في {branch_name(dst)} بعد — يسجله المدير من شاشة الأصناف.")
+    return (f"تنبيه: ملصق بي كونيكت على العلب ({barcodes.joined(a)}) خاص بـ{branch_name(src)}؛ "
+            f"يجب استبداله عند الاستلام في {branch_name(dst)}. " + tail)
+
+
 # ---------- stock ----------
 @bp.route("/stock")
 @login_required(*STAFF)
@@ -285,9 +325,10 @@ def stock():
                                                               (branch_id,)).fetchone()]
     bal = ledger.balances(con, branch_id)
     rows = []
+    codes = barcodes.codes_by_drug(con, branch_id)
     for d in con.execute("SELECT * FROM drugs WHERE active=1 ORDER BY trade_name"):
         qs = [bal.get((b["id"], d["id"]), 0) for b in shown]
-        rows.append((d, qs, [q <= d["min_stock"] * d["sub_per_main"] for q in qs]))
+        rows.append((d, qs, [q <= d["min_stock"] * d["sub_per_main"] for q in qs], codes.get(d["id"], {})))
     return render_template("stock.html", rows=rows, shown=shown, branch_id=branch_id, branches=branches(),
                            expiring=ledger.expiring(con, branch_id), today=db.now().date().isoformat())
 
@@ -300,7 +341,8 @@ def item_card(drug_id):
     drug = con.execute("SELECT * FROM drugs WHERE id=?", (drug_id,)).fetchone() or abort(404)
     f, t = date_arg("from"), date_arg("to")
     opening, rows, closing = ledger.item_card(con, branch_id, drug_id, f, t)
-    return render_template("item_card.html", drug=drug, opening=opening, rows=rows, closing=closing,
+    codes = barcodes.codes_by_drug(con, branch_id).get(drug_id, {})
+    return render_template("item_card.html", drug=drug, codes=codes, opening=opening, rows=rows, closing=closing,
                            branch_id=branch_id, branch_name=branch_name(branch_id), branches=branches(),
                            date_from=f, date_to=t)
 
@@ -376,7 +418,8 @@ def report_filters():
                 mtype=request.args.get("type") if request.args.get("type") in TYPE_LABELS else None,
                 q=(request.args.get("q") or "").strip() or None,
                 supplier_id=request.args.get("supplier_id", type=int) or None,
-                invoice=(request.args.get("invoice") or "").strip() or None)
+                invoice=(request.args.get("invoice") or "").strip() or None,
+                show_reversed=request.args.get("rev") == "1")
 
 
 @bp.route("/reports")
@@ -385,7 +428,9 @@ def reports():
     f = report_filters()
     if not request.args:  # default: this month
         f["date_from"] = db.now().date().replace(day=1).isoformat()
-    rows = ledger.query_movements(get_db(), limit=500, **f)
+    q = dict(f)
+    q["hide_reversed"] = not q.pop("show_reversed")
+    rows = ledger.query_movements(get_db(), limit=500, **q)
     drugs = get_db().execute("SELECT id, code, trade_name FROM drugs ORDER BY trade_name").fetchall()
     suppliers = get_db().execute("SELECT id, name, active FROM suppliers ORDER BY name").fetchall()
     return render_template("reports.html", rows=rows, f=f, drugs=drugs, suppliers=suppliers,
@@ -398,14 +443,29 @@ def export(kind):
     con, f = get_db(), report_filters()
     bname = branch_name(f["branch_id"])
     stamp = db.now().strftime("%Y%m%d-%H%M")
+    hide = not f["show_reversed"]
+    variant = ""
+    period = (f["date_from"] or "البداية", f["date_to"] or db.now().date().isoformat())
+    if kind in ("sales", "receipts") and f["branch_id"] is None and (
+            kind == "receipts" or request.args.get("variant", "inspection") != "detailed"):
+        flash("هذا السجل يُصدَّر لفرع واحد في كل ملف. اختر الفرع (أو استخدم زر الفرع المطلوب).", "error")
+        return redirect(url_for("main.reports", **request.args))
     if kind == "sales":
-        data, n = exports.sales_log(con, g.user, f["branch_id"], bname, f["date_from"], f["date_to"],
-                                    f["drug_id"], f["q"])
-        name = f"sales-log-{stamp}.xlsx"
+        variant = "detailed" if request.args.get("variant") == "detailed" else "inspection"
+        if variant == "inspection":
+            data, n = exports.sales_inspection(con, g.user, f["branch_id"], bname, f["date_from"], f["date_to"],
+                                               f["drug_id"], f["q"], hide_reversed=hide)
+            name = exports.safe_filename("سجل_بيع", bname, *period)
+            ascii_name = f"sales-log-branch{f['branch_id']}_{period[0] if f['date_from'] else 'start'}_{period[1]}.xlsx"
+        else:
+            data, n = exports.sales_log(con, g.user, f["branch_id"], bname, f["date_from"], f["date_to"],
+                                        f["drug_id"], f["q"], hide_reversed=hide)
+            name = f"sales-log-detailed-{stamp}.xlsx"
     elif kind == "receipts":
         data, n = exports.receipts_log(con, g.user, f["branch_id"], bname, f["date_from"], f["date_to"],
-                                       f["drug_id"], f["supplier_id"], f["invoice"])
-        name = f"receipts-log-{stamp}.xlsx"
+                                       f["drug_id"], f["supplier_id"], f["invoice"], hide_reversed=hide)
+        name = exports.safe_filename("سجل_وارد", bname, *period)
+        ascii_name = f"receipts-log-branch{f['branch_id']}_{period[0] if f['date_from'] else 'start'}_{period[1]}.xlsx"
     elif kind == "register":
         if f["branch_id"] is None:
             flash("اختر فرعًا لتصدير دفتر الأصناف", "error")
@@ -427,9 +487,16 @@ def export(kind):
         name = f"stocktake-{st_id or stamp}.xlsx"
     else:
         abort(404)
-    audit("export", f"{kind} فرع={bname} من={f['date_from']} إلى={f['date_to']}")
-    return send_file(io.BytesIO(data), as_attachment=True, download_name=name,
+    rev_note = ("" if kind not in ("sales", "receipts") else
+                f" القيود_الملغاة={'مضمنة' if f['show_reversed'] else 'مستبعدة'}")
+    audit("export", f"{kind}{' نسخة=' + variant if variant else ''} فرع={bname} من={f['date_from']} "
+                    f"إلى={f['date_to']}{rev_note}")
+    resp = send_file(io.BytesIO(data), as_attachment=True, download_name=name,
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    if not name.isascii():  # readable ASCII fallback for old clients; the Arabic name goes in filename*
+        resp.headers["Content-Disposition"] = (f'attachment; filename="{ascii_name}"; '
+                                               f"filename*=UTF-8''{urllib.parse.quote(name)}")
+    return resp
 
 
 @bp.route("/hosting/renewed", methods=["POST"])
@@ -481,9 +548,11 @@ def admin_drugs():
                             (*v.values(), old["id"]))
                 audit("drug_update", f"#{old['id']} " + "، ".join(f"{k}={x}" for k, x in v.items()))
             else:
-                con.execute(f"INSERT INTO drugs({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})",
-                            tuple(v.values()))
+                new_id = con.execute(f"INSERT INTO drugs({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})",
+                                     tuple(v.values())).lastrowid
                 audit("drug_create", "، ".join(f"{k}={x}" for k, x in v.items()))
+                flash("تم حفظ الصنف. أضف الباركود الدولي و/أو كود بي كونيكت لكل فرع بالأسفل.", "ok")
+                return redirect(url_for("main.admin_drugs", edit=new_id) + "#barcodes")
             flash("تم حفظ الصنف", "ok")
         except LedgerError as exc:
             flash(str(exc), "error")
@@ -491,8 +560,43 @@ def admin_drugs():
             flash("الكود مستخدم لصنف آخر", "error")
         return redirect(url_for("main.admin_drugs"))
     edit = con.execute("SELECT * FROM drugs WHERE id=?", (request.args.get("edit", type=int),)).fetchone()
+    edit_codes = con.execute("""SELECT * FROM drug_barcodes WHERE drug_id=? ORDER BY kind DESC, branch_id, id""",
+                             (edit["id"],)).fetchall() if edit else []
     return admin_page("drugs", drugs=con.execute("SELECT * FROM drugs ORDER BY active DESC, trade_name").fetchall(),
-                      edit=edit, edit_locked=bool(edit) and exports.has_history(con, edit["id"]))
+                      edit=edit, edit_locked=bool(edit) and exports.has_history(con, edit["id"]),
+                      edit_codes=edit_codes, codes=barcodes.codes_by_drug(con, all_branches=True))
+
+
+@bp.route("/admin/drugs/<int:drug_id>/barcodes", methods=["POST"])
+@login_required(*ADMIN)
+def admin_barcode_add(drug_id):
+    con = get_db()
+    con.execute("SELECT 1 FROM drugs WHERE id=?", (drug_id,)).fetchone() or abort(404)
+    kind = request.form.get("kind")
+    try:
+        with db.immediate(con):
+            code = barcodes.add_code(con, g.user, drug_id, kind, request.form.get("code", ""),
+                                     branch_id=request.form.get("branch_id", type=int), audit_ip=client_ip())
+        flash(f"تمت إضافة {barcodes.KINDS[kind]}: {code}", "ok")
+    except LedgerError as exc:
+        flash(str(exc), "error")
+    except sqlite3.IntegrityError:
+        flash("الكود مسجل بالفعل لصنف آخر", "error")
+    return redirect(url_for("main.admin_drugs", edit=drug_id) + "#barcodes")
+
+
+@bp.route("/admin/barcodes/<int:barcode_id>/delete", methods=["POST"])
+@login_required(*ADMIN)
+def admin_barcode_delete(barcode_id):
+    con = get_db()
+    try:
+        with db.immediate(con):
+            row = barcodes.remove_code(con, g.user, barcode_id, client_ip())
+        flash(f"تم حذف الكود {row['code']}", "ok")
+        return redirect(url_for("main.admin_drugs", edit=row["drug_id"]) + "#barcodes")
+    except LedgerError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("main.admin_drugs"))
 
 
 @bp.route("/admin/drugs/template")

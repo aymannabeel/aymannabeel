@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% from '_macros.html' import branch_switch with context %}
+{% extends 'base.html' %}{% from '_macros.html' import branch_switch, stopped_json with context %}
 {% block title %}الجرد{% endblock %}
 {% block content %}
 <div class="head-row"><h1>جرد <small>{{ branch_name }}</small></h1>{{ branch_switch('main.stocktake', branches, branch_id) }}
@@ -6,12 +6,13 @@
 <p class="hint">اكتب الكمية المعدودة فعليًا لكل صنف. اترك الخانة فارغة إذا لم تعدّ الصنف. السبب إلزامي عند وجود فرق.</p>
 <form method="post" class="form" data-once data-stocktake data-confirm="سيتم ترحيل تسويات للفروقات. متأكد؟">
   {{ csrf_field() }}<input type="hidden" name="nonce" value="{{ nonce }}"><input type="hidden" name="branch_id" value="{{ branch_id }}">
-  <input type="search" class="search filter" placeholder="بحث…" data-filter="#st-table">
+  <input type="search" class="search filter" placeholder="امسح الباركود أو ابحث بالاسم…" data-filter="#st-table" autocomplete="off" enterkeyhint="search">
+  {{ stopped_json(branch_id) }}
   <div class="table-wrap"><table class="grid" id="st-table">
   <thead><tr><th>الصنف</th><th class="num">رصيد النظام</th><th>المعدود</th><th class="num">الفرق</th><th>السبب</th></tr></thead>
   <tbody>
   {% for d in drugs %}
-  <tr data-sys="{{ d.balance }}" data-spm="{{ d.spm }}" data-main="{{ d.main }}" data-sub="{{ d.sub }}">
+  <tr data-bi="{{ d.bi|join(' ') }}" data-bb="{{ d.bb|join(' ') }}" data-sys="{{ d.balance }}" data-spm="{{ d.spm }}" data-main="{{ d.main }}" data-sub="{{ d.sub }}">
     <td><b>{{ d.name }}</b> <small>{{ d.strength }}{% if d.spm > 1 %} · {{ d.main }} = {{ d.spm }} {{ d.sub }}{% endif %}</small></td>
     <td class="num">{{ fmt_qty(d.balance, d.spm, d.main, d.sub) }}<input type="hidden" name="sys_{{ d.id }}" value="{{ d.balance }}"></td>
     <td class="counts"><label class="cnt"><input class="count" name="count_main_{{ d.id }}" inputmode="numeric" autocomplete="off" aria-label="{{ d.main }}" value="{{ form.get('count_main_%d'|format(d.id), '') }}"><small>{{ d.main }}</small></label>

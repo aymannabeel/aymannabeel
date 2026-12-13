@@ -9,6 +9,8 @@
   <button class="btn">عرض</button>
 </form>
 <div class="stats"><div>رصيد أول المدة<b>{{ dfmt(drug, opening) }}</b></div><div>رصيد آخر المدة<b>{{ dfmt(drug, closing) }}</b></div>
-<div>العبوة<b>{% if drug.sub_per_main > 1 %}{{ drug.main_unit }} = {{ drug.sub_per_main }} {{ drug.sub_unit }}{% else %}{{ drug.main_unit }}{% endif %}</b>{% if drug.sub_per_main > 1 %}<small>{{ drug.sub_unit }} = {{ drug.tabs_per_sub }} قرص</small>{% endif %}</div></div>
+<div>العبوة<b>{% if drug.sub_per_main > 1 %}{{ drug.main_unit }} = {{ drug.sub_per_main }} {{ drug.sub_unit }}{% else %}{{ drug.main_unit }}{% endif %}</b>{% if drug.sub_per_main > 1 %}<small>{{ drug.sub_unit }} = {{ drug.tabs_per_sub }} قرص</small>{% endif %}</div>
+<div>{{ BC_KINDS['intl'] }}<b class="codes-b">{% for c in codes.get('intl', []) %}<bdi dir="ltr">{{ c }}</bdi>{{ '، ' if not loop.last }}{% else %}—{% endfor %}</b></div>
+<div>{{ BC_KINDS['bconnect'] }} ({{ branch_name }})<b class="codes-b">{% for c in codes.get('bconnect', []) %}<bdi dir="ltr">{{ c }}</bdi>{{ '، ' if not loop.last }}{% else %}—{% endfor %}</b></div></div>
 {{ movements_table(rows, request.full_path, running=True, show_drug=False) }}
 {% endblock %}

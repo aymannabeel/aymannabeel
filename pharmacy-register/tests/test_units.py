@@ -144,7 +144,7 @@ def test_exports_units(app, login, con):
     ledger.post(con, p, 1, "sale", sale_data(drug_id=LYRICA, qty=1, unit="sub"))
     ledger.post(con, p, 1, "sale", sale_data(drug_id=LYRICA, qty=1, unit="main"))
     c = login("pharmA")
-    rows = [list(r) for r in load_workbook(io.BytesIO(c.get("/reports/export/sales").data)).active.iter_rows(values_only=True)]
+    rows = [list(r) for r in load_workbook(io.BytesIO(c.get("/reports/export/sales?variant=detailed").data)).active.iter_rows(values_only=True)]
     head = next(r for r in rows if r[0] == "م")
     body = [dict(zip(head, r)) for r in rows if isinstance(r[0], int)]
     assert [(b["الكمية"], b["الوحدة"], b["الكمية بالوحدة الصغرى"]) for b in body] == [(1, "شريط", 1), (1, "علبة", 3)]

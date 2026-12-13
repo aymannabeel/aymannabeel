@@ -31,15 +31,47 @@
 </form>
 <form method="post" action="{{ url_for('main.admin_drug_import') }}" enctype="multipart/form-data" class="card form" data-once>
   {{ csrf_field() }}<h2>استيراد من Excel</h2>
-  <p class="hint">نزّل القالب، املأه، ثم ارفعه. الرصيد الافتتاحي في عمودين لكل فرع: وحدات كبرى ووحدات صغرى. الأصناف الموجودة (نفس الكود) يتم تحديث بياناتها. الرصيد الافتتاحي يُسجَّل فقط لصنف ليس له أي حركة في ذلك الفرع.</p>
+  <p class="hint">نزّل القالب، املأه، ثم ارفعه. الرصيد الافتتاحي في عمودين لكل فرع: وحدات كبرى ووحدات صغرى. الباركود الدولي وكود بي كونيكت لكل فرع اختياريان، ويمكن كتابة أكثر من كود في الخانة مفصولة بفاصلة أو سطر جديد. الأصناف الموجودة (نفس الكود) يتم تحديث بياناتها. الرصيد الافتتاحي يُسجَّل فقط لصنف ليس له أي حركة في ذلك الفرع.</p>
   <a class="btn" href="{{ url_for('main.admin_drug_template') }}">تنزيل القالب</a>
   <label>ملف .xlsx<input type="file" name="file" accept=".xlsx" required></label>
   <button class="btn primary">استيراد</button>
 </form>
 </div>
+{% if edit %}
+{% macro code_list(rows) %}
+  <ul class="codes">{% for c in rows %}<li><bdi dir="ltr" class="code">{{ c.code }}</bdi>
+    <form method="post" action="{{ url_for('main.admin_barcode_delete', barcode_id=c.id) }}" class="inline" data-confirm="حذف الكود {{ c.code }}؟">{{ csrf_field() }}<button class="link danger-link">حذف</button></form></li>
+  {% else %}<li class="muted">لا يوجد</li>{% endfor %}</ul>
+{% endmacro %}
+<section class="card barcodes" id="barcodes">
+  <h2>الباركود والأكواد: {{ edit.trade_name }} <small>{{ edit.strength }}</small></h2>
+  <p class="hint">امسح الباركود بالقارئ داخل الخانة (القارئ يضغط Enter تلقائيًا) أو اكتبه ثم اضغط إضافة. الصنف يمكن أن يكون له أكثر من باركود دولي، أو كود بي كونيكت فقط بدون باركود دولي.</p>
+  <div class="bc-group">
+    <h3>{{ BC_KINDS['intl'] }} <small>(واحد لكل الفروع)</small></h3>
+    {{ code_list(edit_codes|selectattr('kind', 'equalto', 'intl')) }}
+    <form method="post" action="{{ url_for('main.admin_barcode_add', drug_id=edit.id) }}" class="add-code">
+      {{ csrf_field() }}<input type="hidden" name="kind" value="intl">
+      <input name="code" required autocomplete="off" inputmode="numeric" dir="ltr" placeholder="امسح أو اكتب الباركود الدولي" aria-label="{{ BC_KINDS['intl'] }}">
+      <button class="btn">إضافة</button></form>
+  </div>
+  {% for b in branches %}
+  <div class="bc-group">
+    <h3>{{ BC_KINDS['bconnect'] }} — {{ b.name }}{% if not b.active %} <small>(فرع موقوف)</small>{% endif %}</h3>
+    {{ code_list(edit_codes|selectattr('kind', 'equalto', 'bconnect')|selectattr('branch_id', 'equalto', b.id)) }}
+    <form method="post" action="{{ url_for('main.admin_barcode_add', drug_id=edit.id) }}" class="add-code">
+      {{ csrf_field() }}<input type="hidden" name="kind" value="bconnect"><input type="hidden" name="branch_id" value="{{ b.id }}">
+      <input name="code" required autocomplete="off" dir="ltr" placeholder="امسح أو اكتب كود بي كونيكت" aria-label="{{ BC_KINDS['bconnect'] }} — {{ b.name }}">
+      <button class="btn">إضافة</button></form>
+  </div>
+  {% endfor %}
+  <p class="hint">كود بي كونيكت خاص بكل فرع: نفس الرقم قد يعني صنفًا آخر في فرع آخر. لا يُقبل كود مسجل كباركود دولي لأي صنف والعكس.</p>
+</section>
+{% endif %}
 <div class="table-wrap"><table class="grid">
-<thead><tr><th>الكود</th><th>الاسم</th><th>المادة الفعالة</th><th>التركيز</th><th>العبوة</th><th>الجدول</th><th class="num">حد الطلب</th><th>الحالة</th><th></th></tr></thead>
-<tbody>{% for d in drugs %}<tr class="{{ 'inactive' if not d.active }}"><td>{{ d.code }}</td><td>{{ d.trade_name }}</td><td>{{ d.ingredient }}</td><td>{{ d.strength }}</td><td>{% if d.sub_per_main > 1 %}{{ d.main_unit }} = {{ d.sub_per_main }} {{ d.sub_unit }} × {{ d.tabs_per_sub }} قرص{% else %}{{ d.main_unit }}{% endif %}</td><td>{{ d.schedule }}</td><td class="num">{{ d.min_stock }}</td><td>{{ 'مفعّل' if d.active else 'موقوف' }}</td><td><a href="{{ url_for('main.admin_drugs', edit=d.id) }}">تعديل</a></td></tr>{% endfor %}</tbody>
+<thead><tr><th>الكود</th><th>الاسم</th><th>المادة الفعالة</th><th>التركيز</th><th>العبوة</th><th>الباركود</th><th>الجدول</th><th class="num">حد الطلب</th><th>الحالة</th><th></th></tr></thead>
+<tbody>{% for d in drugs %}{% set cs = codes.get(d.id, {}) %}<tr class="{{ 'inactive' if not d.active }}"><td>{{ d.code }}</td><td>{{ d.trade_name }}</td><td>{{ d.ingredient }}</td><td>{{ d.strength }}</td><td>{% if d.sub_per_main > 1 %}{{ d.main_unit }} = {{ d.sub_per_main }} {{ d.sub_unit }} × {{ d.tabs_per_sub }} قرص{% else %}{{ d.main_unit }}{% endif %}</td>
+<td class="codes-cell">{% for c in cs.get('intl', []) %}<bdi dir="ltr">{{ c }}</bdi><br>{% endfor %}{% for b in branches %}{% for c in cs.get('bc_by_branch', {}).get(b.id, []) %}<small>بي كونيكت {{ b.name }}: <bdi dir="ltr">{{ c }}</bdi></small><br>{% endfor %}{% endfor %}</td>
+<td>{{ d.schedule }}</td><td class="num">{{ d.min_stock }}</td><td>{{ 'مفعّل' if d.active else 'موقوف' }}</td><td><a href="{{ url_for('main.admin_drugs', edit=d.id) }}#barcodes">تعديل</a></td></tr>{% endfor %}</tbody>
 </table></div>
 
 {% elif section == 'users' %}

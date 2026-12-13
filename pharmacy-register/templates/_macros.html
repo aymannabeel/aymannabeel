@@ -12,10 +12,13 @@
 {% endif %}
 {% endmacro %}
 
-{% macro drug_picker(drugs, branch_id, selected=None) %}
-<div class="picker" data-picker data-branch="{{ branch_id }}">
+{% macro stopped_json(branch_id) %}<script type="application/json" id="stopped-codes">{{ stopped_codes(branch_id)|tojson }}</script>{% endmacro %}
+
+{% macro drug_picker(drugs, branch_id, selected=None, autofocus=False) %}
+<div class="picker" data-picker data-branch="{{ branch_id }}" {{ 'data-autofocus' if autofocus }}>
   <label for="drug-search">الصنف</label>
-  <input id="drug-search" type="search" class="search" placeholder="اكتب اسم الصنف أو الكود أو المادة الفعالة" autocomplete="off">
+  <input id="drug-search" type="search" class="search" placeholder="امسح الباركود أو اكتب اسم الصنف / الكود" autocomplete="off" enterkeyhint="search">
+  {{ stopped_json(branch_id) }}
   <input type="hidden" name="drug_id" value="{{ selected or '' }}" required>
   <div class="picked" hidden><span class="pname"></span> <span class="pbal">الرصيد: <b data-balance></b></span> <small class="ppack"></small>
     <button type="button" class="link change">تغيير</button></div>
@@ -36,7 +39,7 @@
   <td class="nowrap"><bdi dir="ltr">{{ m.moved_at[:16] }}</bdi>{% if m.is_late %}<br><span class="tag late">متأخر · أُدخل <bdi dir="ltr">{{ m.created_at[:16] }}</bdi></span>{% endif %}</td>
   {% if show_branch %}<td>{{ m.branch_name }}</td>{% endif %}
   {% if show_drug %}<td>{{ m.trade_name }} <small>{{ m.strength }}</small></td>{% endif %}
-  <td>{{ TYPE_LABELS[m.type] }}{% if m.reversal_of %} <small>لحركة #{{ m.reversal_of }}</small>{% endif %}</td>
+  <td>{% if m.type == 'transfer_out' and m.other_branch %}تحويل إلى {{ m.other_branch }}{% elif m.type == 'transfer_in' and m.other_branch %}تحويل من {{ m.other_branch }}{% else %}{{ TYPE_LABELS[m.type] }}{% endif %}{% if m.reversal_of %} <small>لحركة #{{ m.reversal_of }}</small>{% endif %}</td>
   <td class="num {{ 'in' if m.qty > 0 else 'out' }}">{{ '+' if m.qty > 0 else '-' }}{{ entered(m) }}</td>
   {% if running %}<td class="num"><b>{{ mfmt(m, item[1]) }}</b></td>{% endif %}
   <td class="desc">

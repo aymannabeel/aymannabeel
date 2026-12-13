@@ -2,9 +2,9 @@
 {% block title %}بيع جديد{% endblock %}
 {% block content %}
 <div class="head-row"><h1>بيع جديد <small>{{ branch_name }}</small></h1>{{ branch_switch('main.sale', branches, branch_id) }}</div>
-<form method="post" enctype="multipart/form-data" class="card form" data-once data-sale data-branch="{{ branch_id }}">
+<form method="post" enctype="multipart/form-data" class="card form" data-once data-sale data-scan-guard data-branch="{{ branch_id }}">
   {{ csrf_field() }}<input type="hidden" name="nonce" value="{{ nonce }}"><input type="hidden" name="branch_id" value="{{ branch_id }}">
-  {{ drug_picker(drugs, branch_id, form.get('drug_id')) }}
+  {{ drug_picker(drugs, branch_id, form.get('drug_id'), autofocus=True) }}
   <div class="qty-row">
     <label class="qty">الكمية
       <span class="stepper"><button type="button" data-step="-1" aria-label="أقل">−</button>

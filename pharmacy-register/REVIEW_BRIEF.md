@@ -11,11 +11,12 @@ Flask + openpyxl only, no CDN or build step.
 | `db.py` | connection (WAL, FK, busy timeout), **schema and triggers**, `immediate()` transaction, settings, audit, Cairo clock (`db.now`) |
 | `ledger.py` | **the only code that inserts movements**: validation, balances, sale/receipt/return/disposal/opening (`post`), `transfer`, `reverse`, `stocktake`, queries |
 | `storage.py` | SQLite backups (backup API), daily snapshot, prescription images (sniffing, caps, archive/delete), disk usage |
-| `exports.py` | openpyxl exports, full dump, drug import + template |
+| `barcodes.py` | barcode / B-Connect code normaliser (`parse_scan`, mirrored by `parseScan` in `static/app.js`), storage form (`canonical`), uniqueness (`conflict`/`add_code`), branch-scoped `resolve` |
+| `exports.py` | openpyxl exports (inspection + detailed sales log, receipts log, register, stock, stocktake), full dump, drug import + template |
 | `app.py` | factory, config, secret key, session/user loading, **CSRF**, security headers, `scope_branch()`, CLI `init-db` / `reset-password` |
 | `views.py` | routes; every stock/movement read or write is scoped through `scope_branch()` or an explicit branch check |
 | `templates/`, `static/` | Jinja templates, hand-written CSS and vanilla JS (client-side only, server re-validates) |
-| `tests/` | pytest (62 tests incl. parametrised cases): `test_ledger.py`, `test_web.py`, `test_rx_suppliers.py`, `test_units.py` |
+| `tests/` | pytest (89 tests incl. parametrised cases): `test_ledger.py`, `test_web.py`, `test_rx_suppliers.py`, `test_units.py`, `test_barcodes.py`, `test_sales_log.py` |
 
 ## Invariants and where each one is enforced
 1. **Ledger is append-only.** `movements` triggers `movements_no_update` / `movements_no_delete`
@@ -94,6 +95,37 @@ Flask + openpyxl only, no CDN or build step.
 14. **Audit log**: logins (ok/failed/locked), user/drug/supplier/branch/settings changes, imports, exports, backups,
     reversals, stocktakes, image archive/delete. Append-only by trigger.
 
+15. **Barcodes / B-Connect codes** (master data, not ledger). New table `drug_barcodes` only — the schema change is
+    additive (`CREATE TABLE/INDEX/TRIGGER IF NOT EXISTS`), so a database from the previous commit upgrades by re-running
+    `flask --app app init-db` (verified against a DB built with `git archive HEAD` code; `test_schema_upgrade_is_additive`).
+    Kinds: `intl` (branch_id NULL, stored as GTIN digits with leading zeros stripped so EAN-13 == its GTIN-14 form,
+    mod-10 check digit validated on entry) and `bconnect` (branch_id required, exact normalised string, may contain
+    letters; each branch has its own codes and the same value may be another drug elsewhere). Uniqueness: partial
+    unique indexes `ux_barcodes_intl(code) WHERE kind='intl'`, `ux_barcodes_bconnect(branch_id, code) WHERE
+    kind='bconnect'`, trigger `barcodes_no_cross_kind` (exact value used as the other kind) and `barcodes.conflict()`
+    (also catches a numeric B-Connect code equal to an intl code modulo leading zeros) with Arabic messages naming the
+    owning drug. Admin-only add/remove (`views.admin_barcode_add` / `admin_barcode_delete`), audit-logged; import
+    columns «الباركود الدولي» + «كود بي كونيكت - <branch>» (re-import adds missing codes only; a conflict rolls the
+    whole file back). **Branch scoping**: `barcodes.resolve(con, raw, branch_id)` checks intl codes, then that branch's
+    B-Connect codes only (branch None = intl only); `views.drug_list` / stock / stocktake pages embed only intl codes +
+    the current branch's B-Connect codes (`test_api_and_page_code_isolation`). `/api/barcode` mirrors the client lookup.
+    Normalisation (trim, Arabic-Indic digits, symbology id `]xx`, spaces, GS1 AI 01/17/10 with day-00 rule) exists once
+    in Python and once in JS; `test_js_parse_scan_matches_python` runs app.js under node on the same vectors.
+    Client behaviour (progressive enhancement only): Enter in the drug search never submits; exact code → select + focus
+    quantity; unknown → «الباركود غير مسجل لأي صنف»; inactive drug → "stopped" message; forms marked `data-scan-guard`
+    turn Enter into "next field" and undo a fast keystroke burst (≥6 keys < 35 ms apart, then Enter) that lands in
+    another field. Transfer-out flashes a reminder when the source branch's B-Connect sticker is not valid at the destination.
+16. **Inspection sales log** (`exports.sales_inspection`): one branch per file (refused for "all branches"; the reports
+    screen offers one button per branch), customer sales only on sheet 1 with the fixed column list; national ID and
+    phone written as text cells (`number_format '@'`); sorted by business time; A4 landscape, fit to width, repeated
+    header row, footer count. Sheet «تحويلات إلى الفروع» (transfer-outs of that branch, omitted when none) and
+    «الإجمالي» per drug: customer sales / transfers / total issued (entered boxes, entered strips, total in sub units).
+    The detailed variant is the previous export. Receipts log is also one branch per file and includes transfer-ins as
+    وارد with supplier «تحويل من <branch>» and a نوع column. **Reversed rows**: reports checkbox `rev=1` (default off);
+    off = `query_movements(hide_reversed=True)` drops reversed movements and the reversal rows (screen list, both sales
+    variants, receipts log); it is a display/export filter only — item card and drug register always show everything.
+    Export audit entries record kind, variant and whether reversed rows were included. Tests: `test_sales_log.py`.
+
 ## Known limitations / things worth a second look
 - Balance checks use the *current* total, not the balance at the (back-dated) business time, so the running
   balance on the item card can dip below zero historically for late entries. Deliberate (simpler, never lets the
@@ -114,3 +146,16 @@ Flask + openpyxl only, no CDN or build step.
 - Reversal and stocktake adjustment rows carry the drug's (locked) `spm`; stocktake adjustments store
   `divmod(|diff|, spm)` as their entry fields.
 - No self-service password change for staff; the admin sets passwords.
+- Barcode scan detection in other fields is timing-based (keyboard-wedge scanners type ~1–10 ms per key). A very fast
+  human typist or a slow scanner could be misclassified; the fallback is harmless (Enter only moves to the next field).
+  Phone soft keyboards often report `key === "Unidentified"`, so the burst detection simply does not trigger there.
+- Typed (not scanned) codes are auto-selected after a 400 ms pause only when they are 6+ characters; shorter B-Connect
+  codes need Enter. A B-Connect code that is a prefix of another (e.g. `123` and `1234`) is fine with Enter, but a pause
+  after typing `123456` would select it before `1234567` is complete.
+- GS1 parsing (expiry/batch prefill on the receipt screen) is unit-tested only; the owner's scanner is 1D-only, so it is
+  not exercised in the browser and not advertised in the README. Keyboard-wedge scanners usually drop the GS separator,
+  so a variable-length batch (AI 10) followed by another AI would be read too long.
+- B-Connect codes are matched case-sensitively (exact string, as the brief says).
+- The inspection filename is Arabic: sent as RFC 5987 `filename*` with an ASCII fallback (`sales-log-branch<N>_...`).
+  Headless Chromium in a container without a UTF-8 locale falls back to "download"; with `LANG=C.UTF-8` the Arabic
+  name is kept. Not checked on a real phone/desktop browser.

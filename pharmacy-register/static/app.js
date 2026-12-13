@@ -30,16 +30,91 @@
   }
   window.fmtQty = fmtQty;
   function num(v) { return parseInt(ascii(v), 10) || 0; }
+  /* ---- barcode / item-code scan: mirror of barcodes.parse_scan in Python (keep both in step) ---- */
+  var GS = '\x1d', FIXED = { '01': 14, '02': 14, '11': 6, '12': 6, '13': 6, '15': 6, '16': 6, '17': 6, '20': 2 };
+  var VARIABLE = { '10': 1, '21': 1, '22': 1, '30': 1, '37': 1 };
+  function cleanScan(raw) {
+    var s = ascii(raw).replace(/^[\s\x1c-\x1f]+|[\s\x1c-\x1f]+$/g, '');
+    s = s.replace(/^\][A-Za-z][0-9A-Za-z]/, '');
+    return s.replace(/[ \t\r\n ‏‎]/g, '');
+  }
+  function gs1Expiry(v) {
+    if (!/^\d{6}$/.test(v || '')) return null;
+    var y = 2000 + parseInt(v.slice(0, 2), 10), m = parseInt(v.slice(2, 4), 10), d = parseInt(v.slice(4), 10);
+    if (m < 1 || m > 12) return null;
+    var last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    if (d === 0) d = last;
+    if (d > last) return null;
+    var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+    return y + '-' + p2(m) + '-' + p2(d);
+  }
+  function parseGs1(s) {
+    var out = {}, i = 0, m;
+    if (s.charAt(0) === '(') {
+      var re = /\((\d{2,4})\)([^(]*)/g;
+      while ((m = re.exec(s))) if (!(m[1] in out)) out[m[1]] = m[2].split(GS).join('');
+      return out;
+    }
+    while (i < s.length) {
+      if (s.charAt(i) === GS) { i++; continue; }
+      var ai = s.substr(i, 2);
+      if (FIXED[ai]) { if (!(ai in out)) out[ai] = s.substr(i + 2, FIXED[ai]); i += 2 + FIXED[ai]; }
+      else if (VARIABLE[ai]) {
+        var j = s.indexOf(GS, i + 2); if (j < 0) j = s.length;
+        if (!(ai in out)) out[ai] = s.slice(i + 2, j); i = j + 1;
+      } else break;
+    }
+    return out;
+  }
+  function parseScan(raw) {
+    var s = cleanScan(raw);
+    var r = { text: s.split(GS).join(''), gtin: null, key: null, expiry: null, batch: null };
+    var gs1 = /^\(01\)\d{14}/.test(s) || (/^01\d{14}/.test(s) && s.length > 16) || /^01\d{14}$/.test(s);
+    if (gs1) {
+      var ai = parseGs1(s);
+      r.gtin = ai['01'] || null; r.expiry = gs1Expiry(ai['17']); r.batch = ai['10'] || null;
+    } else if (/^\d{8,14}$/.test(r.text)) r.gtin = r.text;
+    if (r.gtin) r.key = r.gtin.replace(/^0+/, '') || '0';
+    return r;
+  }
+  window.parseScan = parseScan;
+  function scanHits(p, intl, bcon) {  /* intl: stored intl keys, bcon: stored B-Connect codes */
+    return !!p.text && ((p.key && intl.indexOf(p.key) >= 0) || bcon.indexOf(p.text) >= 0);
+  }
+  function looksLikeCode(v) { v = cleanScan(v); return v.length >= 4 && /\d/.test(v) && !/\s/.test(ascii(v).trim()); }
+  var STOPPED = (function () {
+    var e = document.getElementById('stopped-codes');
+    try { return e ? JSON.parse(e.textContent) : []; } catch (x) { return []; }
+  })();
+  function stoppedHit(p) {
+    for (var i = 0; i < STOPPED.length; i++) {
+      var c = STOPPED[i];
+      if ((c.k === 'intl' && p.key && c.c === p.key) || (c.k === 'bconnect' && c.c === p.text)) return c;
+    }
+    return null;
+  }
+  var MSG_UNKNOWN = 'الباركود غير مسجل لأي صنف';
+  function stoppedMsg(c) { return 'الصنف «' + c.name + '» موقوف (غير مفعّل) ولا يمكن اختياره'; }
+  function msgBox(after) {
+    var m = after.parentNode.querySelector('.scan-msg');
+    if (!m) { m = el('p', 'scan-msg'); m.setAttribute('role', 'alert'); m.hidden = true; after.insertAdjacentElement('afterend', m); }
+    return {
+      say: function (t) { m.textContent = t; m.hidden = !t; },
+      clear: function () { m.textContent = ''; m.hidden = true; }
+    };
+  }
+
   function getJSON(url, cb) {
     fetch(ROOT + url, { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) { if (j) cb(j); }).catch(function () {});
   }
 
-  /* ---- drug picker ---- */
+  /* ---- drug picker (text search + barcode / B-Connect code scan) ---- */
   document.querySelectorAll('[data-picker]').forEach(function (p) {
     var drugs = JSON.parse(p.querySelector('.drugs-data').textContent);
     var search = p.querySelector('.search'), hidden = p.querySelector('input[name=drug_id]');
     var list = p.querySelector('.options'), picked = p.querySelector('.picked'), bal = p.querySelector('[data-balance]');
+    var msg = msgBox(search), timer = null;
     function show(d) { bal.textContent = fmtQty(d.balance, d.spm, d.main, d.sub); picked.classList.toggle('zero', d.balance <= 0); }
     function applyUnits(d) {
       var form = p.form || search.form;
@@ -55,6 +130,7 @@
       if (sw) { sw.hidden = d.spm <= 1; if (d.spm <= 1) sw.querySelector('input').value = ''; }
     }
     function choose(d) {
+      clearTimeout(timer); msg.clear();
       hidden.value = d.id; p.dataset.balance = d.balance;
       p.querySelector('.pname').textContent = d.name + ' ' + d.strength;
       p.querySelector('.ppack').textContent = d.spm > 1 ? '(' + d.main + ' = ' + d.spm + ' ' + d.sub + ')' : '';
@@ -66,12 +142,38 @@
       var q = p.form && p.form.querySelector('input[name=qty]');
       if (q) { q.focus(); q.select(); }
     }
-    function render() {
+    function prefill(sc) {  /* GS1 expiry / batch -> receipt fields, only if empty */
+      var f = p.form, done = [];
+      [['expiry_date', sc.expiry, 'الصلاحية'], ['batch_no', sc.batch, 'التشغيلة']].forEach(function (x) {
+        var i = f && f.querySelector('[name=' + x[0] + ']');
+        if (i && x[1] && !i.value) { i.value = x[1]; done.push(x[2]); }
+      });
+      if (done.length) {
+        var n = f.querySelector('.from-barcode') || el('p', 'hint from-barcode');
+        n.textContent = 'تم ملء ' + done.join(' و') + ' من الباركود — راجعها قبل الحفظ.';
+        f.querySelector('[name=expiry_date]').closest('.row').insertAdjacentElement('afterend', n);
+      }
+    }
+    function byScan(sc) {
+      for (var i = 0; i < drugs.length; i++) if (scanHits(sc, drugs[i].bi, drugs[i].bb)) return drugs[i];
+      return null;
+    }
+    function textMatches() {
       var q = norm(search.value).trim();
-      list.innerHTML = '';
-      drugs.filter(function (d) {
+      return drugs.filter(function (d) {
         return !q || norm(d.name + ' ' + d.code + ' ' + d.ingredient + ' ' + d.strength).indexOf(q) >= 0;
-      }).slice(0, 40).forEach(function (d) {
+      });
+    }
+    function pickScan(v) {  /* returns true if handled as a code (selected or explained) */
+      var sc = parseScan(v), d = byScan(sc);
+      if (d) { choose(d); prefill(sc); return true; }
+      var st = stoppedHit(sc);
+      if (st) { msg.say(stoppedMsg(st)); search.focus(); search.select(); return true; }
+      return false;
+    }
+    function render() {
+      list.innerHTML = '';
+      textMatches().slice(0, 40).forEach(function (d) {
         var b = el('button', 'opt' + (d.balance <= 0 ? ' zero' : ''));
         b.type = 'button';
         var t = el('span', 'n', d.name + ' ' + d.strength);
@@ -81,12 +183,35 @@
         b.addEventListener('click', function () { choose(d); });
         list.appendChild(b);
       });
-      if (!list.children.length) list.appendChild(el('div', 'empty', 'لا يوجد صنف بهذا الاسم'));
+      if (!list.children.length) list.appendChild(el('div', 'empty', looksLikeCode(search.value) ? MSG_UNKNOWN : 'لا يوجد صنف بهذا الاسم'));
+    }
+    function enter() {
+      clearTimeout(timer);
+      var v = search.value;
+      if (!v.trim()) return;
+      if (pickScan(v)) return;
+      var m = textMatches();
+      if (m.length === 1) { choose(m[0]); return; }
+      if (m.length > 1) { msg.say('أكثر من صنف مطابق — اختر من القائمة'); return; }
+      msg.say(looksLikeCode(v) ? MSG_UNKNOWN : 'لا يوجد صنف بهذا الاسم');
+      search.focus(); search.select();
     }
     p.form = search.form;
-    search.addEventListener('input', render);
+    p.pickCode = function (code) {  /* used by the form guard when a scan lands in another field */
+      if (!search.hidden) { search.value = code; render(); enter(); return true; }
+      return false;
+    };
+    p.say = msg.say;
+    search.addEventListener('input', function () {
+      msg.clear(); render(); clearTimeout(timer);
+      /* typed (not scanned+Enter) full code: select after a short pause; short codes need Enter */
+      if (cleanScan(search.value).length >= 6) timer = setTimeout(function () {
+        var sc = parseScan(search.value);
+        if (!search.hidden && byScan(sc)) pickScan(search.value);
+      }, 400);
+    });
     search.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { e.preventDefault(); var f = list.querySelector('.opt'); if (f) f.click(); }
+      if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); enter(); }
     });
     p.querySelector('.change').addEventListener('click', function () {
       hidden.value = ''; picked.hidden = true; search.hidden = false; list.hidden = false;
@@ -95,6 +220,43 @@
     render();
     var pre = drugs.filter(function (d) { return String(d.id) === hidden.value; })[0];
     if (pre) choose(pre);
+    else if (p.hasAttribute('data-autofocus')) search.focus();
+  });
+
+  /* ---- scan guard: Enter never submits from a text field; a scan burst in another field is undone ---- */
+  document.querySelectorAll('form[data-scan-guard]').forEach(function (form) {
+    var FAST = 35, MIN_BURST = 6;
+    function fields() {
+      return Array.prototype.filter.call(form.querySelectorAll(
+        'input:not([type=hidden]):not([type=file]):not([type=radio]), select, button.primary'),
+        function (x) { return !x.disabled && x.offsetParent !== null && true; });
+    }
+    form.addEventListener('keydown', function (e) {
+      var t = e.target;
+      if (!t.matches || !t.matches('input, select') || t.classList.contains('search')) return;
+      var now = Date.now();
+      if (e.key && e.key.length === 1 && t.tagName === 'INPUT') {
+        if (!t._last || now - t._last > FAST) { t._before = t.value; t._burst = 0; }
+        t._burst = (t._burst || 0) + 1; t._last = now;
+        return;
+      }
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      var scanned = t.tagName === 'INPUT' && t._burst >= MIN_BURST && now - t._last <= 120;
+      if (scanned) {
+        var before = t._before || '', v = t.value;
+        var code = v.indexOf(before) === 0 ? v.slice(before.length) : v;
+        t.value = before; t._burst = 0;
+        t.dispatchEvent(new Event('input', { bubbles: true }));
+        var picker = form.querySelector('[data-picker]');
+        if (picker && picker.pickCode && picker.pickCode(code)) return;
+        var lab = t.closest('label'), name = lab ? lab.childNodes[0].textContent.trim() : '';
+        if (picker && picker.say) picker.say('تمت قراءة باركود داخل خانة «' + name + '» وتم تجاهله. لتغيير الصنف اضغط «تغيير».');
+        return;
+      }
+      var fs = fields(), i = fs.indexOf(t);
+      if (i >= 0 && i + 1 < fs.length) fs[i + 1].focus();
+    }, true);
   });
 
   /* ---- qty steppers ---- */
@@ -204,12 +366,39 @@
     cm.addEventListener('input', upd); if (cs) cs.addEventListener('input', upd); upd();
   });
 
-  /* ---- table filter ---- */
+  /* ---- table filter (text or barcode); Enter never submits ---- */
   document.querySelectorAll('input[data-filter]').forEach(function (inp) {
-    var rows = document.querySelectorAll(inp.dataset.filter + ' tbody tr');
-    inp.addEventListener('input', function () {
+    var rows = Array.prototype.slice.call(document.querySelectorAll(inp.dataset.filter + ' tbody tr'));
+    var msg = msgBox(inp);
+    function codesOf(tr) { return { i: (tr.dataset.bi || '').split(' '), b: (tr.dataset.bb || '').split(' ') }; }
+    function apply() {
+      msg.clear();
+      var sc = parseScan(inp.value), hits = sc.text ? rows.filter(function (tr) {
+        var c = codesOf(tr); return scanHits(sc, c.i, c.b);
+      }) : [];
+      if (hits.length) { rows.forEach(function (tr) { tr.hidden = hits.indexOf(tr) < 0; }); return hits; }
       var q = norm(inp.value).trim();
       rows.forEach(function (tr) { tr.hidden = q && norm(tr.textContent).indexOf(q) < 0; });
+      return rows.filter(function (tr) { return !tr.hidden; });
+    }
+    inp.addEventListener('input', apply);
+    inp.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      var vis = apply(), v = inp.value;
+      if (!v.trim()) return;
+      var st = stoppedHit(parseScan(v));
+      if (!vis.length && st) { msg.say(stoppedMsg(st)); inp.select(); return; }
+      if (!vis.length) {
+        msg.say(!looksLikeCode(v) ? 'لا يوجد صنف بهذا الاسم' : inp.hasAttribute('data-intl-only')
+          ? 'الباركود غير مسجل كباركود دولي. للبحث بكود بي كونيكت اختر فرعًا أولاً.' : MSG_UNKNOWN);
+        inp.select(); return;
+      }
+      if (vis.length === 1) {
+        var f = vis[0].querySelector('input:not([type=hidden])');
+        if (f) { f.focus(); f.select(); }
+        else { var a = vis[0].querySelector('a'); if (a) a.focus(); }
+      }
     });
   });
 

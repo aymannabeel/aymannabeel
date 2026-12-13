@@ -161,3 +161,22 @@ label.cnt small { display: block; font-size: .78rem; }
 .grid input.count { max-width: 64px; }
 td.pack { font-size: .88rem; white-space: nowrap; }
 .stats small { display: block; color: var(--muted); }
+
+/* barcodes */
+.scan-msg { background: var(--red-bg); color: var(--red); border: 1px solid #f2b8b5; border-radius: 8px;
+  padding: 8px 10px; margin: 6px 0; font-weight: 600; }
+.flash.warn { background: #fff4d6; color: #7a5200; border: 1px solid #f0d58a; }
+.barcodes { margin: 12px 0; }
+.barcodes h3 { font-size: 1rem; margin: 12px 0 4px; }
+.bc-group { border-top: 1px solid var(--line, #e3e3e3); padding-top: 4px; }
+ul.codes { list-style: none; padding: 0; margin: 4px 0; display: flex; flex-wrap: wrap; gap: 6px; }
+ul.codes li { background: #f1f5f3; border-radius: 8px; padding: 4px 10px; display: flex; gap: 10px; align-items: center; }
+ul.codes .code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 1rem; }
+.danger-link { color: var(--red); }
+form.add-code { display: flex; gap: 8px; align-items: center; margin: 4px 0 8px; }
+form.add-code input[name=code] { flex: 1; min-width: 0; max-width: 340px; }
+.codes-cell { font-size: .85rem; white-space: nowrap; }
+.codes-b { font-size: 1rem !important; }
+.export-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.export-group > b { min-width: 150px; }
+form.add-code input[name=code]::placeholder { font-family: inherit; direction: rtl; text-align: right; }

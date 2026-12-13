@@ -6,6 +6,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+import barcodes
 import db
 import ledger
 from ledger import LedgerError, TYPE_LABELS
@@ -36,7 +37,7 @@ def new_sheet(wb, title, info, columns):
         c.font, c.fill, c.border = BOLD, HEAD_FILL, BORDER
         c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         ws.column_dimensions[get_column_letter(i)].width = width
-    ws.freeze_panes = ws.cell(r + 1, 1)
+    ws.freeze_panes = f"A{r + 1}"   # a string: ws.cell() would create an empty row 1 below the header
     ws.print_title_rows = f"{r}:{r}"
     ws.page_setup.orientation = "landscape"
     ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
@@ -102,9 +103,20 @@ def pack_text(d):
 
 
 SUB_COL = ("الكمية بالوحدة الصغرى", 12)
+BC_HEAD = "كود/باركود بي كونيكت"
 
 
-def sales_log(con, user, branch_id, branch_name, date_from, date_to, drug_id=None, q=None):
+def bconnect_of(con):
+    """(branch_id, drug_id) -> joined B-Connect codes of that branch."""
+    out = {}
+    for r in con.execute("SELECT branch_id, drug_id, code FROM drug_barcodes WHERE kind='bconnect' ORDER BY id"):
+        k = (r["branch_id"], r["drug_id"])
+        out[k] = (out[k] + "، " if k in out else "") + r["code"]
+    return out
+
+
+def sales_log(con, user, branch_id, branch_name, date_from, date_to, drug_id=None, q=None, hide_reversed=True):
+    """«نسخة تفصيلية»: every column we hold (internal ids, sub-unit numbers, photo, late entry)."""
     wb = book()
     cols = [("م", 6), ("التاريخ", 12), ("الوقت", 9), ("الفرع", 14), ("كود الصنف", 11), ("اسم الصنف", 26),
             ("الكمية", 8), ("الوحدة", 8), SUB_COL, ("اسم العميل", 24), ("التليفون", 14), ("الرقم القومي", 17),
@@ -113,7 +125,7 @@ def sales_log(con, user, branch_id, branch_name, date_from, date_to, drug_id=Non
             ("سبب الإلغاء", 24), ("رقم القيد", 9)]
     ws = new_sheet(wb, "سجل المبيعات", info_block(con, "سجل مبيعات أدوية الجدول", branch_name,
                                                  date_from, date_to, user), cols)
-    rows = ledger.query_movements(con, branch_id, date_from, date_to, drug_id, "sale", q)
+    rows = ledger.query_movements(con, branch_id, date_from, date_to, drug_id, "sale", q, hide_reversed=hide_reversed)
     for i, m in enumerate(rows, 1):
         add_row(ws, [i, m["moved_at"][:10], m["moved_at"][11:16], m["branch_name"], m["code"],
                      f"{m['trade_name']} {m['strength']}".strip(), *entry_cells(m), -m["qty"], m["customer_name"],
@@ -125,22 +137,127 @@ def sales_log(con, user, branch_id, branch_name, date_from, date_to, drug_id=Non
     return save(wb), len(rows)
 
 
+INSPECTION_COLS = [("م", 5), ("التاريخ", 11), ("الوقت", 7), ("اسم الصنف", 24), ("الكمية", 7), ("الوحدة", 7),
+                   ("اسم العميل", 22), ("الرقم القومي", 16), ("رقم الموبايل", 13), ("المحافظة", 11),
+                   ("اسم الطبيب", 18), ("تاريخ الروشتة", 11), ("البائع", 16)]
+
+
+def safe_filename(*parts):
+    """Arabic is kept (Flask sends it as RFC 5987 filename*); only characters unsafe in a file name or header go."""
+    name = "_".join(re.sub(r'[\\/:*?"<>|\x00-\x1f;,]+', "", str(p)).strip().replace(" ", "_") for p in parts)
+    return (name or "export")[:120] + ".xlsx"
+
+
+def _text_cell(c):
+    c.number_format = "@"   # keep as text: no scientific notation, leading zeros kept
+    c.data_type = "s"
+
+
+TRANSFER_COLS = [("م", 5), ("التاريخ", 11), ("الوقت", 7), ("اسم الصنف", 24), ("الكمية", 7), ("الوحدة", 7),
+                 ("الفرع المستلم", 18), ("المسؤول", 18)]
+OUT_GROUPS = (("sale", "مبيعات للعملاء"), ("transfer", "تحويلات لفروع"), ("total", "إجمالي المنصرف"))
+
+
+def _print_ready(ws, branch_name, title):
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.oddFooter.center.text = "صفحة &P من &N"
+    ws.oddHeader.center.text = f"{title} — {branch_name}"
+
+
+def sales_inspection(con, user, branch_id, branch_name, date_from, date_to, drug_id=None, q=None,
+                     hide_reversed=True):
+    """«نسخة التفتيش»: one branch, print-ready. Sheet 1 = customer sales only; sheet «تحويلات إلى الفروع» =
+    that branch's transfer-outs (only if any); «الإجمالي» = per drug: sales, transfers, total issued.
+    Returns (bytes, number of customer sales)."""
+    if branch_id is None:
+        raise LedgerError("سجل التفتيش يُصدَّر لفرع واحد فقط. اختر الفرع أولاً.")
+    wb = book()
+    info = info_block(con, "سجل بيع أدوية الجدول", branch_name, date_from, date_to, user)
+    show_rev = not hide_reversed
+    rev_col = [("الإلغاء", 24)] if show_rev else []
+    totals = {}
+
+    def tally(m, group, name):
+        t = totals.setdefault(m["drug_id"], {"name": name, "spm": m["spm"],
+                                             **{g: [0, 0, 0] for g, _ in OUT_GROUPS}})
+        for g in (group, "total"):
+            t[g][0] += m["entry_main"]; t[g][1] += m["entry_sub"]; t[g][2] += -m["qty"]
+
+    def fill(ws, rows, values, group, text_cols=()):
+        for i, m in enumerate(rows, 1):
+            vals = values(i, m) + ([f"ملغاة: {m['reversal_reason']}" if m["reversed_by"] else ""] if show_rev else [])
+            add_row(ws, vals)
+            r = ws.max_row
+            for col in text_cols:
+                _text_cell(ws.cell(r, col))
+            if m["reversed_by"]:
+                for c in ws[r]:
+                    c.font = Font(strike=True, color="B3261E")
+            else:
+                tally(m, group, vals[3])
+        n_rev = sum(1 for m in rows if m["reversed_by"])
+        ws.append([])
+        return n_rev
+
+    ws = new_sheet(wb, "سجل البيع", info, INSPECTION_COLS + rev_col)
+    _print_ready(ws, branch_name, "سجل بيع أدوية الجدول")
+    sales = ledger.query_movements(con, branch_id, date_from, date_to, drug_id, "sale", q, hide_reversed=hide_reversed)
+    n_rev = fill(ws, sales, lambda i, m: [
+        i, m["moved_at"][:10], m["moved_at"][11:16], f"{m['trade_name']} {m['strength']}".strip(), *entry_cells(m),
+        m["customer_name"], m["national_id"] or "", m["customer_phone"] or "", m["governorate"], m["doctor_name"],
+        m["rx_date"], m["user_name"]], "sale", text_cols=(8, 9))
+    ws.append([f"عدد عمليات البيع: {len(sales) - n_rev}"
+               + (f" (بالإضافة إلى {n_rev} عملية ملغاة معروضة للعلم)" if n_rev else "")])
+    ws.cell(ws.max_row, 1).font = BOLD
+
+    transfers = [] if q else ledger.query_movements(con, branch_id, date_from, date_to, drug_id, "transfer_out",
+                                                    hide_reversed=hide_reversed)
+    if transfers:
+        tws = new_sheet(wb, "تحويلات إلى الفروع", info_block(con, "تحويلات إلى الفروع", branch_name, date_from,
+                                                            date_to, user), TRANSFER_COLS + rev_col)
+        _print_ready(tws, branch_name, "تحويلات إلى الفروع")
+        t_rev = fill(tws, transfers, lambda i, m: [
+            i, m["moved_at"][:10], m["moved_at"][11:16], f"{m['trade_name']} {m['strength']}".strip(),
+            *entry_cells(m), m["other_branch"], m["user_name"]], "transfer")
+        tws.append([f"عدد التحويلات: {len(transfers) - t_rev}" + (f" (بالإضافة إلى {t_rev} ملغاة)" if t_rev else "")])
+        tws.cell(tws.max_row, 1).font = BOLD
+
+    cols = [("اسم الصنف", 24)]
+    for _, label in OUT_GROUPS:
+        cols += [(f"{label}: علب", 9), (f"{label}: شرائط", 9), (f"{label}: الإجمالي بالوحدة الصغرى", 12)]
+    sws = new_sheet(wb, "الإجمالي", info_block(con, "إجمالي المنصرف (بيع للعملاء + تحويلات لفروع)", branch_name,
+                                               date_from, date_to, user), cols)
+    _print_ready(sws, branch_name, "إجمالي المنصرف")
+    for t in sorted(totals.values(), key=lambda t: t["name"]):
+        row = [t["name"]]
+        for g, _ in OUT_GROUPS:
+            row += [t[g][0], t[g][1] if t["spm"] > 1 else "", t[g][2]]
+        add_row(sws, row)
+    return save(wb), len(sales) - n_rev
+
+
 def receipts_log(con, user, branch_id, branch_name, date_from, date_to, drug_id=None, supplier_id=None,
-                 invoice=None):
+                 invoice=None, hide_reversed=True):
+    """One branch. Purchases and transfers received from another branch (shown as وارد, supplier
+    «تحويل من <branch>», no invoice number; the نوع column tells them apart)."""
     wb = book()
     cols = [("م", 6), ("التاريخ", 12), ("الوقت", 8), ("الفرع", 14), ("كود الصنف", 11), ("اسم الصنف", 26),
-            ("الكمية", 8), ("الوحدة", 8), SUB_COL, ("المورد", 22), ("رقم فاتورة الشراء (بي كونيكت)", 20),
+            (BC_HEAD + " (لفرع السطر)", 16), ("النوع", 11), ("الكمية", 8), ("الوحدة", 8), SUB_COL, ("المورد", 22), ("رقم فاتورة الشراء (بي كونيكت)", 20),
             ("رقم التشغيلة", 14), ("تاريخ الصلاحية", 13), ("استلم بواسطة", 18), ("تسجيل متأخر", 11),
             ("وقت الإدخال الفعلي", 19), ("ملغاة (معكوسة)", 12), ("سبب الإلغاء", 24), ("رقم القيد", 9)]
     ws = new_sheet(wb, "سجل الوارد", info_block(con, "سجل الوارد", branch_name, date_from, date_to, user), cols)
-    rows = ledger.query_movements(con, branch_id, date_from, date_to, drug_id, "receipt",
-                                  supplier_id=supplier_id, invoice=invoice)
+    rows = ledger.query_movements(con, branch_id, date_from, date_to, drug_id, ("receipt", "transfer_in"),
+                                  supplier_id=supplier_id, invoice=invoice, hide_reversed=hide_reversed)
+    bc = bconnect_of(con)
     for i, m in enumerate(rows, 1):
+        moved_in = m["type"] == "transfer_in"
         add_row(ws, [i, m["moved_at"][:10], m["moved_at"][11:16], m["branch_name"], m["code"],
-                     f"{m['trade_name']} {m['strength']}".strip(), *entry_cells(m), m["qty"], m["supplier"],
+                     f"{m['trade_name']} {m['strength']}".strip(), bc.get((m["branch_id"], m["drug_id"]), ""),
+                     "تحويل وارد" if moved_in else "شراء", *entry_cells(m), m["qty"],
+                     f"تحويل من {m['other_branch']}" if moved_in else m["supplier"],
                      m["invoice_no"], m["batch_no"], m["expiry_date"], m["user_name"], yes(m["is_late"]),
                      m["created_at"], yes(m["reversed_by"]), m["reversal_reason"], m["id"]])
-    add_row(ws, ["", "", "", "", "", "الإجمالي بالوحدة الصغرى (غير الملغى)", "", "",
+    add_row(ws, ["", "", "", "", "", "الإجمالي بالوحدة الصغرى (غير الملغى)", "", "", "", "",
                  sum(m["qty"] for m in rows if not m["reversed_by"])])
     return save(wb), len(rows)
 
@@ -161,17 +278,22 @@ def drug_register(con, user, branch_id, branch_name, date_from, date_to, drug_id
     cols = [("التاريخ", 12), ("الوقت", 8), ("نوع الحركة", 18), ("البيان", 34), ("الكمية كما أُدخلت", 16),
             ("وارد (وحدة صغرى)", 10), ("منصرف (وحدة صغرى)", 10), ("الرصيد", 18), ("الرصيد بالوحدة الصغرى", 12),
             ("المستخدم", 18), ("متأخر", 7), ("ملغاة", 7), ("رقم القيد", 9)]
+    codes = barcodes.codes_by_drug(con, branch_id)
     for d in drugs:
         opening, rows, closing = ledger.item_card(con, branch_id, d["id"], date_from, date_to)
         if not rows and not opening and not drug_id:
             continue
+        c = codes.get(d["id"], {})
         info = info_block(con, f"دفتر صنف: {d['trade_name']} {d['strength']} ({d['code']})",
-                          branch_name, date_from, date_to, user) + [("العبوة", pack_text(d))]
+                          branch_name, date_from, date_to, user) + [
+            ("العبوة", pack_text(d)), ("الباركود الدولي", barcodes.joined(c.get("intl"))),
+            (f"{BC_HEAD} ({branch_name})", barcodes.joined(c.get("bconnect")))]
         ws = new_sheet(wb, f"{d['code']} {d['trade_name']}", info, cols)
         add_row(ws, ["", "", "رصيد أول المدة", "", "", "", "", ledger.dfmt(d, opening), opening])
         for m, run in rows:
-            label = TYPE_LABELS[m["type"]] + (f" ← {TYPE_LABELS[m['orig_type']]} #{m['reversal_of']}"
-                                              if m["reversal_of"] else "")
+            label = ({"transfer_out": f"تحويل إلى {m['other_branch']}", "transfer_in": f"تحويل من {m['other_branch']}"}
+                     .get(m["type"]) if m["other_branch"] else None) or TYPE_LABELS[m["type"]]
+            label += f" ← {TYPE_LABELS[m['orig_type']]} #{m['reversal_of']}" if m["reversal_of"] else ""
             add_row(ws, [m["moved_at"][:10], m["moved_at"][11:16], label, ref_text(m),
                          ("+" if m["qty"] > 0 else "-") + ledger.entered_text(m),
                          m["qty"] if m["qty"] > 0 else "", -m["qty"] if m["qty"] < 0 else "",
@@ -191,7 +313,8 @@ def stock_summary(con, user, branches, upto_date=None):
     bal = ledger.balances(con, upto=upto)
     groups = list(branches) + ([{"id": None, "name": "الإجمالي"}] if len(branches) > 1 else [])
     cols = [("كود", 9), ("الصنف", 24), ("المادة الفعالة", 18), ("التركيز", 10), ("الوحدة الكبرى", 9),
-            ("الوحدة الصغرى", 9), ("وحدة صغرى في الكبرى", 10), ("أقراص في الوحدة الصغرى", 10)]
+            ("الوحدة الصغرى", 9), ("وحدة صغرى في الكبرى", 10), ("أقراص في الوحدة الصغرى", 10),
+            ("الباركود الدولي", 16)] + [(f"{BC_HEAD} - {b['name']}", 14) for b in branches]
     for gr in groups:
         cols += [(f"{gr['name']}: وحدات كبرى", 11), (f"{gr['name']}: وحدات صغرى فرط", 11),
                  (f"{gr['name']}: الإجمالي بالوحدة الصغرى", 13)]
@@ -199,8 +322,11 @@ def stock_summary(con, user, branches, upto_date=None):
     name = branches[0]["name"] if len(branches) == 1 else "كل الفروع"
     ws = new_sheet(wb, "ملخص الأرصدة", info_block(con, f"ملخص الأرصدة حتى {upto_date or 'الآن'}", name,
                                                  None, upto_date, user), cols)
+    codes = barcodes.codes_by_drug(con, all_branches=True)
     for d in con.execute("SELECT * FROM drugs ORDER BY active DESC, code"):
         spm = d["sub_per_main"]
+        c = codes.get(d["id"], {})
+        bcs = [barcodes.joined(c.get("bc_by_branch", {}).get(b["id"])) for b in branches]
         qs = [bal.get((b["id"], d["id"]), 0) for b in branches]
         cells = []
         for q in qs + ([sum(qs)] if len(branches) > 1 else []):
@@ -208,7 +334,8 @@ def stock_summary(con, user, branches, upto_date=None):
             cells += [boxes, loose if spm > 1 else "", q]
         low = any(q <= d["min_stock"] * spm for q in qs)
         add_row(ws, [d["code"], d["trade_name"], d["ingredient"], d["strength"], d["main_unit"],
-                     d["sub_unit"] if spm > 1 else "", spm, d["tabs_per_sub"] if spm > 1 else "", *cells,
+                     d["sub_unit"] if spm > 1 else "", spm, d["tabs_per_sub"] if spm > 1 else "",
+                     barcodes.joined(c.get("intl")), *bcs, *cells,
                      d["min_stock"], "غير مفعّل" if not d["active"] else ("أقل من الحد" if low else "")])
     return save(wb)
 
@@ -239,7 +366,7 @@ def stocktake_report(con, user, branch_id, branch_name, date_from=None, date_to=
 
 def full_dump(con, user):
     wb = book()
-    tables = ["branches", "users", "drugs", "suppliers", "movements", "stocktakes", "stocktake_lines",
+    tables = ["branches", "users", "drugs", "drug_barcodes", "suppliers", "movements", "stocktakes", "stocktake_lines",
               "rx_image_status", "settings", "audit_log"]
     for t in tables:
         cur = con.execute(f"SELECT * FROM {t} ORDER BY 1")
@@ -264,12 +391,13 @@ def import_template(con):
     ws.title = "الأصناف"
     ws.sheet_view.rightToLeft = True
     branches = con.execute("SELECT name FROM branches WHERE active=1 ORDER BY id").fetchall()
-    heads = IMPORT_COLS + [p + b["name"] for b in branches for p in (OPEN_MAIN, OPEN_SUB)]
+    heads = IMPORT_COLS + [barcodes.IMPORT_INTL] + [
+        p + b["name"] for b in branches for p in (OPEN_MAIN, OPEN_SUB, barcodes.IMPORT_BCONNECT)]
     ws.append(heads)
-    ws.append(["101", "مثال: ترامادول", "Tramadol", "50mg", "علبة", "شريط", 3, 10, "جدول 1", 5]
-              + [0] * (2 * len(branches)))
-    ws.append(["102", "مثال: أمبول", "Nalbuphine", "20mg", "أمبول", "", 1, 1, "جدول 1", 10]
-              + [0] * (2 * len(branches)))
+    ws.append(["101", "مثال: ترامادول", "Tramadol", "50mg", "علبة", "شريط", 3, 10, "جدول 1", 5, ""]
+              + [0, 0, ""] * len(branches))
+    ws.append(["102", "مثال: أمبول", "Nalbuphine", "20mg", "أمبول", "", 1, 1, "جدول 1", 10, ""]
+              + [0, 0, ""] * len(branches))
     for i, h in enumerate(heads, 1):
         ws.cell(1, i).font, ws.cell(1, i).fill = BOLD, HEAD_FILL
         ws.cell(1, i).alignment = Alignment(wrap_text=True, vertical="center")
@@ -291,8 +419,16 @@ def import_drugs(con, user, data):
         raise LedgerError("أعمدة الملف لا تطابق القالب. نزّل القالب الجديد واستخدمه.")
     branches = {b["name"]: b["id"] for b in con.execute("SELECT id, name FROM branches")}
     open_cols = {}  # column index -> (branch_id, 'main'|'sub')
+    code_cols = {}  # column index -> (kind, branch_id or None); optional columns (older templates work)
     for i, h in enumerate(rows[0]):
         h = str(h or "").strip()
+        if h == barcodes.IMPORT_INTL:
+            code_cols[i] = ("intl", None)
+        elif h.startswith(barcodes.IMPORT_BCONNECT):
+            name = h[len(barcodes.IMPORT_BCONNECT):]
+            if name not in branches:
+                raise LedgerError(f"عمود لفرع غير موجود: {name}")
+            code_cols[i] = ("bconnect", branches[name])
         for prefix, kind in ((OPEN_MAIN, "main"), (OPEN_SUB, "sub")):
             if h.startswith(prefix):
                 name = h[len(prefix):]
@@ -321,13 +457,22 @@ def import_drugs(con, user, data):
         if spm == 1 and any(o["sub"] for o in opening.values()):
             errors.append(f"سطر {n}: الصنف ليس له وحدة صغرى ولا يصح رصيد افتتاحي بالوحدة الصغرى")
             continue
+        codes = []
+        try:
+            for i, (kind, b) in code_cols.items():
+                for raw in barcodes.split_codes(r[i]):
+                    codes.append((kind, b, barcodes.canonical(kind, raw)))
+        except LedgerError as exc:
+            errors.append(f"سطر {n}: {exc}")
+            continue
         main_u, sub_u = _txt(r[4]) or "علبة", _txt(r[5]) or "شريط"
-        items.append((code, name, _txt(r[2]), _txt(r[3]), main_u, sub_u, spm, tabs, _txt(r[8]), min_stock, opening))
+        items.append((code, name, _txt(r[2]), _txt(r[3]), main_u, sub_u, spm, tabs, _txt(r[8]), min_stock, opening,
+                      codes, n))
     if errors:
         raise LedgerError(" — ".join(errors[:15]))
-    added = updated = openings = skipped = 0
+    added = updated = openings = skipped = new_codes = 0
     with db.immediate(con):
-        for code, name, ingr, strength, main_u, sub_u, spm, tabs, sched, min_stock, opening in items:
+        for code, name, ingr, strength, main_u, sub_u, spm, tabs, sched, min_stock, opening, codes, n in items:
             row = con.execute("SELECT * FROM drugs WHERE code=?", (code,)).fetchone()
             if row:
                 if row["sub_per_main"] != spm and has_history(con, row["id"]):
@@ -344,6 +489,12 @@ def import_drugs(con, user, data):
                                   (code, name, ingr, strength, main_u, sub_u, spm, tabs, sched, min_stock)).lastrowid
                 added += 1
             drug = con.execute("SELECT * FROM drugs WHERE id=?", (did,)).fetchone()
+            for kind, b, c in codes:  # re-import adds missing codes, never duplicates
+                try:
+                    if barcodes.add_code(con, user, did, kind, c, branch_id=b, quiet_if_same=True):
+                        new_codes += 1
+                except LedgerError as exc:
+                    raise LedgerError(f"سطر {n} ({code}): {exc}") from None
             for b, o in opening.items():
                 if not (o["main"] or o["sub"]):
                     continue
@@ -354,7 +505,7 @@ def import_drugs(con, user, data):
                                created_by=user["id"], notes="رصيد افتتاحي من ملف الاستيراد",
                                **ledger.pack_fields(drug, o["main"], o["sub"]))
                 openings += 1
-        summary = f"أصناف جديدة {added}، محدّثة {updated}، أرصدة افتتاحية {openings}" + \
+        summary = f"أصناف جديدة {added}، محدّثة {updated}، أرصدة افتتاحية {openings}، أكواد جديدة {new_codes}" + \
                   (f"، تم تجاهل {skipped} رصيد افتتاحي لأصناف لها حركات بالفعل" if skipped else "")
         db.audit(con, user, "drug_import", summary)
     return summary

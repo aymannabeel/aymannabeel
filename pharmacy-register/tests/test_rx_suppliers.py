@@ -68,7 +68,7 @@ def test_rx_columns_in_report_and_sales_log(app, login, con):
     p = login("pharmA")
     html = p.get("/reports?from=2026-12-01").data.decode()
     assert "<th>الطبيب</th><th>تاريخ الروشتة</th>" in html and "د. هالة" in html and "2026-12-10" in html
-    rows = [list(r) for r in load_workbook(io.BytesIO(p.get("/reports/export/sales").data)).active.iter_rows(values_only=True)]
+    rows = [list(r) for r in load_workbook(io.BytesIO(p.get("/reports/export/sales?variant=detailed").data)).active.iter_rows(values_only=True)]
     head = next(r for r in rows if r[0] == "م")
     row = dict(zip(head, next(r for r in rows if r[0] == 1)))
     assert row["الطبيب"] == "د. هالة" and row["تاريخ الروشتة"] == "2026-12-10"

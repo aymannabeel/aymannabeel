@@ -185,7 +185,7 @@ def test_excel_exports(app, login, con):
     ledger.stocktake(con, ph, 1, [(1, 24, "23", "", "كسر")])
     opening(con, 2, 2, 4)
     p = login("pharmA")
-    r = p.get("/reports/export/sales?from=2026-12-01&to=2026-12-31")
+    r = p.get("/reports/export/sales?from=2026-12-01&to=2026-12-31&variant=detailed&rev=1")
     assert r.status_code == 200
     ws, rows = _sheet_rows(r.data)
     head_i = next(i for i, row in enumerate(rows) if row[0] == "م")
@@ -259,11 +259,12 @@ def test_drug_import(app, login, con):
     heads = [c.value for c in ws[1]]
     assert heads[4:8] == ["الوحدة الكبرى", "الوحدة الصغرى", "عدد الوحدات الصغرى في الكبرى",
                           "عدد الأقراص في الوحدة الصغرى"]
-    assert heads[10:] == ["رصيد افتتاحي بالوحدة الكبرى - فرع أ", "رصيد افتتاحي بالوحدة الصغرى - فرع أ",
-                          "رصيد افتتاحي بالوحدة الكبرى - فرع ب", "رصيد افتتاحي بالوحدة الصغرى - فرع ب"]
+    assert heads[10:] == ["الباركود الدولي",
+                          "رصيد افتتاحي بالوحدة الكبرى - فرع أ", "رصيد افتتاحي بالوحدة الصغرى - فرع أ", "كود بي كونيكت - فرع أ",
+                          "رصيد افتتاحي بالوحدة الكبرى - فرع ب", "رصيد افتتاحي بالوحدة الصغرى - فرع ب", "كود بي كونيكت - فرع ب"]
     ws.delete_rows(2, 2)
-    ws.append(["201", "كلونازيبام", "Clonazepam", "2mg", "علبة", "شريط", 3, 10, "جدول 2", 3, 5, 1, 0, 0])
-    ws.append([102, "بريجابالين معدل", "Pregabalin", "150mg", "أمبول", "", 1, 1, "", 2, 0, 0, 9, 0])
+    ws.append(["201", "كلونازيبام", "Clonazepam", "2mg", "علبة", "شريط", 3, 10, "جدول 2", 3, "", 5, 1, "", 0, 0, ""])
+    ws.append([102, "بريجابالين معدل", "Pregabalin", "150mg", "أمبول", "", 1, 1, "", 2, "", 0, 0, "", 9, 0, ""])
     buf = io.BytesIO()
     wb.save(buf)
     r = a.post("/admin/drugs/import", {"file": (io.BytesIO(buf.getvalue()), "d.xlsx")},
@@ -289,7 +290,7 @@ def test_drug_import(app, login, con):
     assert con.execute("SELECT trade_name, sub_per_main FROM drugs WHERE code='201'").fetchone()[:] == ("كلونازيبام", 3)
     # a sub-unit opening for a drug without sub unit is refused
     ws.cell(2, 7).value = 3
-    ws.cell(3, 14).value = 2
+    ws.cell(3, 16).value = 2
     buf4 = io.BytesIO()
     wb.save(buf4)
     r = a.post("/admin/drugs/import", {"file": (io.BytesIO(buf4.getvalue()), "d.xlsx")},

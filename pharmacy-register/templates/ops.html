@@ -4,9 +4,9 @@
 {% block content %}
 <div class="head-row"><h1>{{ labels[op] }} <small>{{ branch_name }}</small></h1>{{ branch_switch('main.ops', branches, branch_id, op=op) }}</div>
 <div class="tabs">{% for o in ops %}<a href="{{ url_for('main.ops', op=o, branch=branch_id if g.user.role == 'admin' else None) }}" class="{{ 'on' if o == op }}">{{ labels[o] }}</a>{% endfor %}</div>
-<form method="post" class="card form" data-once>
+<form method="post" class="card form" data-once data-scan-guard>
   {{ csrf_field() }}<input type="hidden" name="nonce" value="{{ nonce }}"><input type="hidden" name="branch_id" value="{{ branch_id }}"><input type="hidden" name="op" value="{{ op }}">
-  {{ drug_picker(drugs, branch_id, form.get('drug_id')) }}
+  {{ drug_picker(drugs, branch_id, form.get('drug_id'), autofocus=(op == 'receipt')) }}
   <div class="row">
     <label class="qty">الكمية
       <span class="stepper"><button type="button" data-step="-1" data-min="{{ 1 if op == 'receipt' else 0 }}" aria-label="أقل">−</button>

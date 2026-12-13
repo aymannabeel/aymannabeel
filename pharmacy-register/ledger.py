@@ -424,7 +424,7 @@ MOVEMENT_SELECT = """
 SELECT m.*, d.code, d.trade_name, d.strength, d.tabs_per_sub, b.name AS branch_name,
        u.full_name AS user_name, r.id AS reversed_by, r.notes AS reversal_reason,
        o.type AS orig_type, s.archived_at AS rx_archived_at, s.deleted_at AS rx_deleted_at,
-       sp.name AS supplier
+       sp.name AS supplier, tb.name AS other_branch
 FROM movements m
 JOIN drugs d ON d.id = m.drug_id
 JOIN branches b ON b.id = m.branch_id
@@ -433,12 +433,19 @@ LEFT JOIN movements r ON r.reversal_of = m.id
 LEFT JOIN movements o ON o.id = m.reversal_of
 LEFT JOIN rx_image_status s ON s.movement_id = m.id
 LEFT JOIN suppliers sp ON sp.id = m.supplier_id
+LEFT JOIN movements tl ON (m.type = 'transfer_in' AND tl.id = m.linked_id)
+                       OR (m.type = 'transfer_out' AND tl.linked_id = m.id AND tl.type = 'transfer_in')
+LEFT JOIN branches tb ON tb.id = tl.branch_id
 """
 
 
 def query_movements(con, branch_id=None, date_from=None, date_to=None, drug_id=None, mtype=None,
-                    q=None, limit=None, today_activity=None, supplier_id=None, invoice=None):
+                    q=None, limit=None, today_activity=None, supplier_id=None, invoice=None, hide_reversed=False):
+    """mtype: one type or a tuple of types. hide_reversed: display/export filter only — drops movements that
+    were later reversed AND the reversal rows themselves, so lists and totals show net real activity."""
     sql, args = MOVEMENT_SELECT + " WHERE 1=1", []
+    if hide_reversed:
+        sql += (" AND m.type <> 'reversal' AND NOT EXISTS (SELECT 1 FROM movements rr WHERE rr.reversal_of = m.id)")
     if branch_id is not None:
         sql += " AND m.branch_id = ?"; args.append(branch_id)
     if date_from:
@@ -451,7 +458,8 @@ def query_movements(con, branch_id=None, date_from=None, date_to=None, drug_id=N
     if drug_id:
         sql += " AND m.drug_id = ?"; args.append(drug_id)
     if mtype:
-        sql += " AND m.type = ?"; args.append(mtype)
+        types = (mtype,) if isinstance(mtype, str) else tuple(mtype)
+        sql += f" AND m.type IN ({','.join('?' * len(types))})"; args += list(types)
     if supplier_id:
         sql += " AND m.supplier_id = ?"; args.append(supplier_id)
     if invoice:

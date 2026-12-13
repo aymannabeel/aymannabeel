@@ -170,6 +170,27 @@ BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
 
+-- Barcodes / B-Connect item codes (added later; additive so older databases upgrade with init-db).
+-- Master data, not ledger: admin may add/remove (audit-logged). code is stored normalised (barcodes.py).
+-- 'intl' codes are global (branch_id NULL, unique); 'bconnect' codes belong to one branch (unique per branch,
+-- the same value may mean another drug in another branch). A value may never be both kinds.
+CREATE TABLE IF NOT EXISTS drug_barcodes(
+  id INTEGER PRIMARY KEY,
+  drug_id INTEGER NOT NULL REFERENCES drugs(id),
+  branch_id INTEGER REFERENCES branches(id),
+  code TEXT NOT NULL CHECK(length(code) > 0),
+  kind TEXT NOT NULL CHECK(kind IN ('intl','bconnect')),
+  created_at TEXT NOT NULL,
+  created_by INTEGER REFERENCES users(id),
+  CHECK ((kind = 'intl' AND branch_id IS NULL) OR (kind = 'bconnect' AND branch_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_barcodes_intl ON drug_barcodes(code) WHERE kind = 'intl';
+CREATE UNIQUE INDEX IF NOT EXISTS ux_barcodes_bconnect ON drug_barcodes(branch_id, code) WHERE kind = 'bconnect';
+CREATE INDEX IF NOT EXISTS ix_barcodes_drug ON drug_barcodes(drug_id);
+CREATE TRIGGER IF NOT EXISTS barcodes_no_cross_kind BEFORE INSERT ON drug_barcodes
+WHEN EXISTS(SELECT 1 FROM drug_barcodes WHERE code = NEW.code AND kind <> NEW.kind)
+BEGIN SELECT RAISE(ABORT, 'code already used as the other kind'); END;
+
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS login_failures(id INTEGER PRIMARY KEY, username TEXT, ip TEXT, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS submissions(nonce TEXT PRIMARY KEY, at TEXT NOT NULL);
