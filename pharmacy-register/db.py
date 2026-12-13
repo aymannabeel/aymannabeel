@@ -205,6 +205,7 @@ DEFAULT_SETTINGS = {
     "hosting_reminder_days": "7",
     "last_backup_download": "",
     "last_auto_backup_date": "",
+    "cash_tolerance": "0",          # EGP; |counted - B-Connect| <= this counts as مطابق
 }
 
 
@@ -218,6 +219,44 @@ CREATE TABLE IF NOT EXISTS drug_origin(
   branch_id INTEGER REFERENCES branches(id),
   created_at TEXT NOT NULL
 );
+
+-- Cash drawer counts («الخزينة»): a tracker of counts vs. the B-Connect drawer balance, NOT a cash ledger.
+-- Amounts in integer piastres. Immutable like movements; a correction is a void row + a new count.
+CREATE TABLE IF NOT EXISTS cash_counts(
+  id INTEGER PRIMARY KEY,
+  branch_id INTEGER NOT NULL REFERENCES branches(id),
+  counted_at TEXT NOT NULL,                       -- server time (Cairo)
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  shift TEXT NOT NULL CHECK(shift IN ('receive', 'handover', 'spot')),
+  received_from TEXT NOT NULL DEFAULT '',
+  counted INTEGER NOT NULL CHECK(counted >= 0),   -- piastres, recomputed on the server
+  bconnect INTEGER NOT NULL CHECK(bconnect >= 0), -- piastres, typed from B-Connect
+  diff INTEGER NOT NULL,                          -- counted - bconnect
+  tolerance INTEGER NOT NULL DEFAULT 0 CHECK(tolerance >= 0),  -- the setting at the time, piastres
+  result TEXT NOT NULL CHECK(result IN ('match', 'short', 'surplus')),
+  denominations TEXT NOT NULL DEFAULT '',         -- JSON of note counts + coins, '' = total typed directly
+  reason TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  CHECK (diff = counted - bconnect),
+  CHECK ((result = 'match' AND abs(diff) <= tolerance) OR (result = 'short' AND diff < -tolerance)
+         OR (result = 'surplus' AND diff > tolerance)),
+  CHECK (result = 'match' OR length(trim(reason)) > 0)
+);
+CREATE INDEX IF NOT EXISTS ix_cash_branch_time ON cash_counts(branch_id, counted_at);
+CREATE TRIGGER IF NOT EXISTS cash_counts_no_update BEFORE UPDATE ON cash_counts
+BEGIN SELECT RAISE(ABORT, 'cash counts are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS cash_counts_no_delete BEFORE DELETE ON cash_counts
+BEGIN SELECT RAISE(ABORT, 'cash counts are immutable'); END;
+CREATE TABLE IF NOT EXISTS cash_voids(
+  count_id INTEGER PRIMARY KEY REFERENCES cash_counts(id),
+  voided_at TEXT NOT NULL,
+  voided_by INTEGER NOT NULL REFERENCES users(id),
+  reason TEXT NOT NULL CHECK(length(trim(reason)) >= 3)
+);
+CREATE TRIGGER IF NOT EXISTS cash_voids_no_update BEFORE UPDATE ON cash_voids
+BEGIN SELECT RAISE(ABORT, 'cash voids are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS cash_voids_no_delete BEFORE DELETE ON cash_voids
+BEGIN SELECT RAISE(ABORT, 'cash voids are immutable'); END;
 """
 _ensured = set()
 

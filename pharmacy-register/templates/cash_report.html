@@ -1,0 +1,55 @@
+{% extends 'base.html' %}
+{% block title %}تقرير الخزينة{% endblock %}
+{% block content %}
+<div class="head-row"><h1>تقرير الخزينة <small>{{ bname }}</small></h1><a class="btn" href="{{ url_for('main.cash_screen') }}">تسجيل عدّ</a></div>
+<form method="get" class="card filters">
+  {% if g.user.role == 'admin' %}<label>الفرع<select name="branch"><option value="all">كل الفروع</option>{% for b in branches %}<option value="{{ b.id }}" {{ 'selected' if b.id == f.branch_id }}>{{ b.name }}</option>{% endfor %}</select></label>{% endif %}
+  <label>من<input type="date" name="from" value="{{ f.date_from or '' }}"></label>
+  <label>إلى<input type="date" name="to" value="{{ f.date_to or '' }}"></label>
+  <label>المستخدم<select name="user_id"><option value="">الكل</option>{% for u in users %}<option value="{{ u.id }}" {{ 'selected' if u.id == f.user_id }}>{{ u.full_name }}</option>{% endfor %}</select></label>
+  <label>النتيجة<select name="result"><option value="">الكل</option>{% for k, v in cash.RESULT_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if k == f.result }}>{{ v }}</option>{% endfor %}</select></label>
+  <label class="check"><input type="checkbox" name="voided" value="1" {{ 'checked' if f.show_voided }}> إظهار العدّات الملغاة</label>
+  <button class="btn primary">عرض</button>
+</form>
+{% set qs = dict(request.args.to_dict(), **({'from': f.date_from} if f.date_from and 'from' not in request.args else {})) %}
+<div class="exports"><div class="export-group"><b>تقرير الخزينة (Excel)</b>
+  {% if f.branch_id is none %}
+    {% for b in branches|selectattr('active') %}<a class="btn primary" href="{{ url_for('main.cash_export', **dict(qs, branch=b.id)) }}">{{ b.name }}</a>{% endfor %}
+    <a class="btn" href="{{ url_for('main.cash_export', **dict(qs, branch='all')) }}">كل الفروع في ملف واحد</a>
+  {% else %}<a class="btn primary" href="{{ url_for('main.cash_export', **qs) }}">تنزيل Excel</a>{% endif %}
+</div></div>
+
+<div class="cash-totals">
+  <div class="card stat"><span>عدد العدّات</span><b>{{ t.n }}</b></div>
+  <div class="card stat short"><span>إجمالي العجز ({{ t.short_n }})</span><b>{{ cash.egp(t.short) }} جنيه</b></div>
+  <div class="card stat surplus"><span>إجمالي الزيادة ({{ t.surplus_n }})</span><b>{{ cash.egp(t.surplus) }} جنيه</b></div>
+  <div class="card stat"><span>الصافي</span><b><bdi dir="ltr">{{ cash.egp(t.net) }}</bdi> جنيه</b></div>
+</div>
+<p class="hint">{{ 'العدّات الملغاة معروضة ومعلّمة، ولا تدخل في الإجماليات.' if f.show_voided else 'العدّات الملغاة لا تظهر ولا تدخل في الإجماليات.' }}{% if t.voided %} ({{ t.voided }} ملغاة){% endif %}</p>
+
+<div class="table-wrap"><table class="grid mid cash-table">
+<thead><tr><th>التاريخ</th><th>الوقت</th>{% if f.branch_id is none %}<th>الفرع</th>{% endif %}<th>النوع</th><th>المستخدم</th><th>استلم من</th>
+<th class="num">المعدود</th><th class="num">بي كونيكت</th><th class="num">الفرق</th><th>النتيجة</th><th>السبب</th><th></th></tr></thead>
+<tbody>
+{% for r in rows %}
+<tr class="{{ 'reversed' if r.voided_at }}">
+  <td><bdi dir="ltr">{{ r.counted_at[:10] }}</bdi></td><td><bdi dir="ltr">{{ r.counted_at[11:16] }}</bdi></td>
+  {% if f.branch_id is none %}<td>{{ r.branch_name }}</td>{% endif %}
+  <td>{{ cash.SHIFTS[r.shift] }}</td><td>{{ r.user_name }}</td><td>{{ r.received_from }}</td>
+  <td class="num">{{ cash.egp(r.counted) }}</td><td class="num">{{ cash.egp(r.bconnect) }}</td>
+  <td class="num"><bdi dir="ltr">{{ cash.egp(r.diff) }}</bdi></td>
+  <td><span class="dq {{ r.result }}">{{ cash.diff_text(r.diff, r.result) }}</span></td>
+  <td class="wrap">{{ r.reason }}{% if r.notes %}<br><small class="muted">{{ r.notes }}</small>{% endif %}</td>
+  <td class="wrap">{% if r.voided_at %}<span class="tag rev" title="{{ r.void_reason }}">ملغى</span><br><small class="muted">{{ r.void_reason }}</small>{% endif %}</td>
+</tr>
+{% else %}<tr><td colspan="12" class="empty">لا توجد عدّات في هذه الفترة.</td></tr>{% endfor %}
+</tbody></table></div>
+
+{% if t.users %}
+<h2>ملخص حسب المستخدم</h2>
+<div class="table-wrap"><table class="grid mid">
+<thead><tr><th>المستخدم</th><th class="num">العدّات</th><th class="num">مرات العجز</th><th class="num">إجمالي العجز</th><th class="num">مرات الزيادة</th><th class="num">إجمالي الزيادة</th></tr></thead>
+<tbody>{% for u in t.users %}<tr><td>{{ u.user }}</td><td class="num">{{ u.n }}</td><td class="num">{{ u.short_n }}</td><td class="num">{{ cash.egp(u.short) }}</td><td class="num">{{ u.surplus_n }}</td><td class="num">{{ cash.egp(u.surplus) }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+{% endblock %}

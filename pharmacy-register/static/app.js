@@ -485,6 +485,62 @@
       }
     });
   });
+  /* «الخزينة»: live total + difference. Display only: the server recomputes everything. */
+  function piastres(v) {  /* '1,250٫5' -> 125050; '' -> 0; invalid -> NaN. Strings, not floats. */
+    var s = ascii(v).replace(/٫/g, '.').replace(/[,٬،\s]/g, '');
+    if (!s) return 0;
+    var m = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(s);
+    if (!m) return NaN;
+    return parseInt(m[1], 10) * 100 + parseInt((m[2] || '0') + '00'.slice((m[2] || '0').length), 10);
+  }
+  function egp(p) {
+    var a = Math.abs(p), r = a % 100;
+    return (p < 0 ? '-' : '') + Math.floor(a / 100) + (r ? '.' + (r < 10 ? '0' : '') + r : '');
+  }
+  document.querySelectorAll('form[data-cash]').forEach(function (form) {
+    var tol = parseInt(form.dataset.tolerance, 10) || 0;
+    var direct = form.querySelector('[data-cash-direct]'), denoms = form.querySelector('[data-cash-denoms]');
+    var dbox = form.querySelector('[data-cash-direct-box]'), dtotal = form.querySelector('[data-direct-total]');
+    var totalEl = form.querySelector('[data-cash-total]'), diffEl = form.querySelector('[data-cash-diff]');
+    var bcon = form.querySelector('[data-bconnect]'), reason = form.querySelector('[data-cash-reason]');
+    var radios = reason.querySelectorAll('input[name=reason_choice]');
+    function counted() {
+      if (direct.checked) return dtotal.value.trim() ? piastres(dtotal.value) : null;
+      var sum = 0, any = false;
+      denoms.querySelectorAll('[data-note]').forEach(function (i) {
+        var raw = ascii(i.value).trim(), n = /^\d{0,6}$/.test(raw) ? (parseInt(raw, 10) || 0) : NaN;
+        var sub = n * parseInt(i.dataset.note, 10) * 100;
+        i.parentNode.querySelector('[data-sub]').textContent = n ? egp(sub) : '';
+        if (raw) any = true;
+        sum += sub;
+      });
+      var c = form.querySelector('[data-coins]');
+      if (c.value.trim()) any = true;
+      sum += piastres(c.value);
+      return any ? sum : null;
+    }
+    function update() {
+      denoms.hidden = direct.checked; dbox.hidden = !direct.checked;
+      dtotal.required = direct.checked;
+      var c = counted(), b = bcon.value.trim() ? piastres(bcon.value) : null;
+      totalEl.textContent = c === null ? '—' : (isNaN(c) ? 'رقم غير صحيح' : egp(c) + ' جنيه');
+      var kind = '', text = '—';
+      if (c !== null && b !== null && !isNaN(c) && !isNaN(b)) {
+        var d = c - b;
+        kind = Math.abs(d) <= tol ? 'match' : (d < 0 ? 'short' : 'surplus');
+        text = kind === 'match' ? 'مطابق' : (kind === 'short' ? 'عجز ' : 'زيادة ') + egp(Math.abs(d)) + ' جنيه';
+        if (kind === 'match' && d) text += ' (فرق ' + egp(Math.abs(d)) + ' داخل الهامش)';
+      }
+      diffEl.textContent = text;
+      diffEl.className = 'dq' + (kind ? ' ' + kind : '');
+      var need = kind === 'short' || kind === 'surplus';
+      reason.hidden = !need;
+      radios[0].required = need;
+    }
+    form.addEventListener('input', update);
+    form.addEventListener('change', update);
+    update();
+  });
   window.addEventListener('pageshow', function () {
     document.querySelectorAll('button[data-label]').forEach(function (b) { b.disabled = false; b.textContent = b.dataset.label; });
   });

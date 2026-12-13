@@ -164,6 +164,7 @@
   <label>اسم الصيدلية (يظهر في ملفات Excel)<input name="pharmacy_name" value="{{ s.pharmacy_name }}"></label>
   <label>مدة التسجيل المتأخر المسموحة للبائع (ساعات)<input name="late_window_hours" inputmode="numeric" value="{{ s.late_window_hours }}"></label>
   <label>أقصى عمر للروشتة بالأيام (0 = بلا حد)<input name="rx_max_age_days" inputmode="numeric" value="{{ s.rx_max_age_days }}"></label>
+  <label>هامش التطابق بالجنيه في عدّ الخزينة (فرق حتى هذا المبلغ يُعتبر «مطابق»، والفرق الحقيقي يُحفظ كما هو)<input name="cash_tolerance" inputmode="decimal" value="{{ s.cash_tolerance }}"></label>
   <fieldset><legend>تذكير تجديد الاستضافة (PythonAnywhere المجاني)</legend>
   <label class="check"><input type="checkbox" name="hosting_reminder_enabled" value="1" {{ 'checked' if s.hosting_reminder_enabled == '1' }}> تفعيل التذكير (ألغِه عند الاشتراك المدفوع)</label>
   <label>تاريخ انتهاء الاستضافة<input type="date" name="hosting_expiry_date" value="{{ s.hosting_expiry_date }}"></label>

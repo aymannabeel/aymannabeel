@@ -17,6 +17,7 @@ from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, r
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import barcodes
+import cash
 import db
 import exports
 import ledger
@@ -386,7 +387,8 @@ def stock():
         qs = [bal.get((b["id"], d["id"]), 0) for b in shown]
         rows.append((d, qs, [q <= d["min_stock"] * d["sub_per_main"] for q in qs], codes.get(d["id"], {})))
     return render_template("stock.html", rows=rows, shown=shown, branch_id=branch_id, branches=branches(),
-                           expiring=ledger.expiring(con, branch_id), today=db.now().date().isoformat())
+                           expiring=ledger.expiring(con, branch_id), today=db.now().date().isoformat(),
+                           cash_last=cash.last_per_branch(con) if g.user["role"] == "admin" else None, cash_mod=cash)
 
 
 @bp.route("/stock/item/<int:drug_id>")
@@ -555,6 +557,99 @@ def export(kind):
         resp.headers["Content-Disposition"] = (f'attachment; filename="{ascii_name}"; '
                                                f"filename*=UTF-8''{urllib.parse.quote(name)}")
     return resp
+
+
+# ---------- cash drawer counts («الخزينة») ----------
+def _cash_users(con, branch_id):
+    return [r[0] for r in con.execute("SELECT full_name FROM users WHERE active=1 AND branch_id=? ORDER BY full_name",
+                                      (branch_id,))]
+
+
+@bp.route("/cash", methods=["GET", "POST"])
+@login_required(*STAFF)
+def cash_screen():
+    con = get_db()
+    src = request.form if request.method == "POST" else request.args
+    branch_id = scope_branch(src.get("branch_id") or src.get("branch"))
+    form, error = {}, None
+    if request.method == "POST":
+        form = request.form
+        try:
+            cid = cash.record(con, g.user, branch_id, request.form, request.form.get("nonce"))
+            row = cash.get(con, cid)
+            audit("cash_count", f"#{cid} فرع={branch_name(branch_id)} {cash.SHIFTS[row['shift']]} "
+                                f"معدود={cash.egp(row['counted'])} بي_كونيكت={cash.egp(row['bconnect'])} "
+                                f"{cash.diff_text(row['diff'], row['result'])}")
+            flash(f"تم حفظ عدّ الخزينة رقم {cid}: {cash.diff_text(row['diff'], row['result'])}",
+                  "ok" if row["result"] == "match" else "warn")
+            return redirect(url_for("main.cash_screen", done=cid,
+                                    branch=branch_id if g.user["role"] == "admin" else None))
+        except LedgerError as exc:
+            error = str(exc)
+    done = None
+    if request.args.get("done", type=int):
+        done = cash.get(con, request.args.get("done", type=int))
+        # only the count just saved by this user, in this branch
+        if not done or done["branch_id"] != branch_id or done["created_by"] != g.user["id"]:
+            done = None
+    seller = g.user["role"] == "seller"
+    rows = cash.recent(con, branch_id, user=g.user if seller else None, limit=10 if not seller else 50)
+    return render_template("cash.html", branch_id=branch_id, branch_name=branch_name(branch_id), branches=branches(),
+                           form=form, error=error, done=done, rows=rows, seller=seller, cash=cash,
+                           users=_cash_users(con, branch_id), tol=cash.tolerance(con)), (400 if error else 200)
+
+
+@bp.route("/cash/<int:cid>/void", methods=["POST"])
+@login_required(*PHARM)
+def cash_void(cid):
+    con = get_db()
+    allowed = None if g.user["role"] == "admin" else g.user["branch_id"]
+    try:
+        row = cash.void(con, g.user, cid, request.form.get("reason"), allowed)
+        audit("cash_void", f"#{cid} فرع={branch_name(row['branch_id'])} سبب={request.form.get('reason', '').strip()}")
+        flash(f"تم إلغاء عدّ الخزينة رقم {cid}. سجّل العدّ الصحيح الآن.", "ok")
+    except PermissionError:
+        abort(403)
+    except LedgerError as exc:
+        flash(str(exc), "error")
+    back = request.form.get("back", "")
+    return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("main.cash_screen"))
+
+
+def cash_filters():
+    return dict(branch_id=scope_branch(request.args.get("branch"), allow_all=True),
+                date_from=date_arg("from"), date_to=date_arg("to"),
+                user_id=request.args.get("user_id", type=int) or None,
+                result=request.args.get("result") if request.args.get("result") in cash.RESULT_LABELS else None,
+                show_voided=request.args.get("voided") == "1")
+
+
+@bp.route("/cash/report")
+@login_required(*PHARM)
+def cash_report():
+    con, f = get_db(), cash_filters()
+    if not any(k in request.args for k in ("from", "to")):  # default: this month
+        f["date_from"] = db.now().date().replace(day=1).isoformat()
+    rows = cash.query(con, **f)
+    users_sql = "SELECT id, full_name FROM users" + (" WHERE branch_id=?" if f["branch_id"] is not None else "")
+    users = con.execute(users_sql + " ORDER BY full_name", (f["branch_id"],) if f["branch_id"] is not None else ()).fetchall()
+    return render_template("cash_report.html", rows=rows, t=cash.totals(rows), f=f, users=users,
+                           branches=branches(False), cash=cash, bname=branch_name(f["branch_id"]))
+
+
+@bp.route("/cash/report/export")
+@login_required(*PHARM)
+def cash_export():
+    con, f = get_db(), cash_filters()
+    bname = branch_name(f["branch_id"])
+    rows = cash.query(con, **f)
+    data = exports.cash_report(con, g.user, rows, cash.totals(rows), bname, f["date_from"], f["date_to"],
+                               f["show_voided"])
+    audit("export", f"cash فرع={bname} من={f['date_from']} إلى={f['date_to']} "
+                    f"العدّات_الملغاة={'مضمنة' if f['show_voided'] else 'مستبعدة'}")
+    name = f"cash-{'all' if f['branch_id'] is None else 'branch' + str(f['branch_id'])}-{db.now().strftime('%Y%m%d-%H%M')}.xlsx"
+    return send_file(io.BytesIO(data), as_attachment=True, download_name=name,
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 @bp.route("/hosting/renewed", methods=["POST"])
@@ -936,7 +1031,7 @@ def admin_branches():
     return admin_page("branches")
 
 
-SETTING_KEYS = ("pharmacy_name", "late_window_hours", "rx_max_age_days", "hosting_reminder_enabled", "hosting_expiry_date",
+SETTING_KEYS = ("cash_tolerance", "pharmacy_name", "late_window_hours", "rx_max_age_days", "hosting_reminder_enabled", "hosting_expiry_date",
                 "hosting_reminder_days")
 
 
@@ -952,7 +1047,9 @@ def admin_settings():
                     "rx_max_age_days": str(ledger.parse_qty(fm.get("rx_max_age_days") or "0", True)),
                     "hosting_reminder_enabled": "1" if fm.get("hosting_reminder_enabled") else "0",
                     "hosting_expiry_date": ledger.parse_date(fm.get("hosting_expiry_date"), "تاريخ الانتهاء") or "",
-                    "hosting_reminder_days": str(ledger.parse_qty(fm.get("hosting_reminder_days") or "7", True))}
+                    "hosting_reminder_days": str(ledger.parse_qty(fm.get("hosting_reminder_days") or "7", True)),
+                    "cash_tolerance": cash.egp(cash.parse_money(fm.get("cash_tolerance") or "0",
+                                                                "هامش التطابق بالجنيه"))}
             for k, v in vals.items():
                 db.set_setting(con, k, v)
             audit("settings", "، ".join(f"{k}={v}" for k, v in vals.items()))

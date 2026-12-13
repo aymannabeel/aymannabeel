@@ -1,0 +1,85 @@
+{% extends 'base.html' %}{% from '_macros.html' import branch_switch with context %}
+{% block title %}الخزينة{% endblock %}
+{% macro chip(r) %}<span class="dq {{ r.result if r.result != 'match' else 'match' }}">{{ cash.diff_text(r.diff, r.result) }}</span>{% endmacro %}
+{% block content %}
+<div class="head-row"><h1>الخزينة <small>{{ branch_name }}</small></h1>{{ branch_switch('main.cash_screen', branches, branch_id) }}</div>
+
+{% if done %}
+<section class="card cash-result {{ done.result }}" aria-live="polite">
+  <div class="cash-result-head">تم الحفظ · عدّ رقم {{ done.id }}</div>
+  <div class="cash-result-big">{{ chip(done) }}</div>
+  <dl class="cash-dl">
+    <div><dt>المعدود</dt><dd>{{ cash.egp(done.counted) }} جنيه</dd></div>
+    <div><dt>بي كونيكت</dt><dd>{{ cash.egp(done.bconnect) }} جنيه</dd></div>
+    <div><dt>النوع</dt><dd>{{ cash.SHIFTS[done.shift] }}</dd></div>
+    <div><dt>الوقت</dt><dd><bdi dir="ltr">{{ done.counted_at[:16] }}</bdi></dd></div>
+    {% if done.reason %}<div class="wide"><dt>السبب</dt><dd>{{ done.reason }}</dd></div>{% endif %}
+  </dl>
+  {% if done.result != 'match' and done.tolerance %}<p class="hint">هامش التطابق الحالي {{ cash.egp(done.tolerance) }} جنيه.</p>{% endif %}
+</section>
+{% endif %}
+
+<form method="post" class="card form cash-form" data-once data-cash data-tolerance="{{ tol }}" autocomplete="off">
+  {{ csrf_field() }}<input type="hidden" name="nonce" value="{{ nonce }}"><input type="hidden" name="branch_id" value="{{ branch_id }}">
+  <div class="seg" role="radiogroup" aria-label="نوع العدّ">
+    {% for k, v in cash.SHIFTS.items() %}<label><input type="radio" name="shift" value="{{ k }}" {{ 'checked' if form.get('shift', 'receive') == k }}><span>{{ v }}</span></label>{% endfor %}
+  </div>
+  <label>استلمت من <small class="muted">(اختياري)</small>
+    <input name="received_from" list="cash-users" maxlength="80" value="{{ form.get('received_from', '') }}" placeholder="اسم الزميل">
+  </label>
+  <datalist id="cash-users">{% for n in users %}<option value="{{ n }}">{% endfor %}</datalist>
+
+  <fieldset class="cash-count"><legend>١- النقدية المعدودة في الدرج</legend>
+    <label class="check"><input type="checkbox" name="direct" value="1" data-cash-direct {{ 'checked' if form.get('direct') }}> إدخال الإجمالي مباشرة</label>
+    <div class="denoms" data-cash-denoms>
+      {% for n in cash.NOTES %}
+      <label class="denom"><span class="dn">{{ n }} <small>جنيه</small></span><span class="dx">×</span>
+        <input name="n{{ n }}" inputmode="numeric" maxlength="6" placeholder="0" value="{{ form.get('n%d' % n, '') }}" data-note="{{ n }}" aria-label="عدد ورق {{ n }} جنيه">
+        <output class="dsub" data-sub></output></label>
+      {% endfor %}
+      <label class="denom coins"><span class="dn">فكة / عملات <small>(مبلغ)</small></span>
+        <input name="coins" inputmode="decimal" maxlength="12" placeholder="0" value="{{ form.get('coins', '') }}" data-coins aria-label="الفكة والعملات بالجنيه"></label>
+    </div>
+    <label class="direct-total" data-cash-direct-box>الإجمالي المعدود (جنيه)
+      <input name="direct_total" inputmode="decimal" maxlength="14" placeholder="مثال: 1250.50" value="{{ form.get('direct_total', '') }}" data-direct-total></label>
+    <div class="cash-total">الإجمالي المعدود: <b data-cash-total>—</b></div>
+  </fieldset>
+
+  <label class="bconnect">٢- رصيد الخزينة في بي كونيكت (جنيه)
+    <input name="bconnect" inputmode="decimal" maxlength="14" required placeholder="كما يظهر في بي كونيكت" value="{{ form.get('bconnect', '') }}" data-bconnect></label>
+
+  <div class="cash-diff" data-cash-diff-box>الفرق: <span class="dq" data-cash-diff>—</span>
+    {% if tol %}<small class="muted">(فرق حتى {{ cash.egp(tol) }} جنيه يُعتبر مطابقًا)</small>{% endif %}</div>
+
+  <fieldset class="cash-reason" data-cash-reason><legend>سبب الفرق <small class="muted">(مطلوب عند وجود فرق — اختر «غير معروف» إن لم تعرفه)</small></legend>
+    <div class="chips-radio">
+      {% for r in cash.REASONS %}<label><input type="radio" name="reason_choice" value="{{ r }}" {{ 'checked' if form.get('reason_choice') == r }}><span>{{ r }}</span></label>{% endfor %}
+    </div>
+    <label>تفاصيل السبب <small class="muted">(مطلوبة مع «أخرى»)</small><input name="reason_text" maxlength="200" value="{{ form.get('reason_text', '') }}"></label>
+  </fieldset>
+  <label>ملاحظات <small class="muted">(اختياري)</small><input name="notes" maxlength="300" value="{{ form.get('notes', '') }}"></label>
+  <button class="btn primary big">حفظ عدّ الخزينة</button>
+  <p class="hint">الوقت والفرع واسم المستخدم تُسجَّل تلقائيًا. الإجمالي يُعاد حسابه في السيرفر. العدّ لا يُعدَّل بعد الحفظ؛ للتصحيح يلغيه الصيدلي/المدير ثم يُسجَّل عدّ جديد.</p>
+</form>
+
+<div class="head-row"><h2>{{ 'عدّاتك خلال آخر 24 ساعة' if seller else 'آخر 10 عدّات للفرع' }}</h2>
+  {% if not seller %}<a class="btn" href="{{ url_for('main.cash_report', branch=branch_id) }}">تقرير الخزينة</a>{% endif %}</div>
+<ul class="cash-list">
+{% for r in rows %}
+<li class="card cash-item {{ 'voided' if r.voided_at }}">
+  <div class="ci-top"><b><bdi dir="ltr">{{ r.counted_at[:16] }}</bdi></b> · {{ cash.SHIFTS[r.shift] }}{% if r.voided_at %} <span class="tag void">ملغى</span>{% endif %}</div>
+  <div class="ci-mid">{{ chip(r) }} <span class="muted">معدود {{ cash.egp(r.counted) }} · بي كونيكت {{ cash.egp(r.bconnect) }}</span></div>
+  <div class="ci-meta muted">{{ r.user_name }}{% if r.received_from %} · استلم من {{ r.received_from }}{% endif %}{% if r.reason %} · السبب: {{ r.reason }}{% endif %}{% if r.notes %} · {{ r.notes }}{% endif %}</div>
+  {% if r.voided_at %}<div class="ci-meta">أُلغي بواسطة {{ r.voided_by_name }} (<bdi dir="ltr">{{ r.voided_at[:16] }}</bdi>): {{ r.void_reason }}</div>
+  {% elif not seller %}
+  <details class="void"><summary>إلغاء هذا العدّ</summary>
+    <form method="post" action="{{ url_for('main.cash_void', cid=r.id) }}" class="inline-form" data-once>
+      {{ csrf_field() }}<input type="hidden" name="back" value="{{ url_for('main.cash_screen', branch=branch_id if g.user.role == 'admin' else None) }}">
+      <input name="reason" required minlength="3" maxlength="200" placeholder="سبب الإلغاء" aria-label="سبب الإلغاء">
+      <button class="btn danger small">تأكيد الإلغاء</button>
+    </form></details>
+  {% endif %}
+</li>
+{% else %}<li class="empty">لا توجد عدّات بعد.</li>{% endfor %}
+</ul>
+{% endblock %}

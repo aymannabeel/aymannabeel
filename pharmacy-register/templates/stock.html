@@ -4,6 +4,9 @@
 <div class="head-row"><h1>الأرصدة</h1>{{ branch_switch('main.stock', branches, branch_id, allow_all=True) }}</div>
 <input type="search" class="search filter" placeholder="امسح الباركود أو ابحث في الأصناف…" data-filter="#stock-table" autocomplete="off" enterkeyhint="search" {{ 'data-intl-only' if branch_id is none }}>
 {{ stopped_json(branch_id) }}
+{% if cash_last is not none %}<p class="cash-last"><b>آخر عدّ للخزينة:</b>
+  {% for b in shown %}{% set c = cash_last.get(b.id) %}<span>{{ b.name }}: {% if c %}<bdi dir="ltr">{{ c.counted_at[:16] }}</bdi> · {{ c.user_name }} · <span class="dq {{ c.result }}">{{ cash_mod.diff_text(c.diff, c.result) }}</span>{% else %}<span class="muted">لا يوجد</span>{% endif %}</span>{% endfor %}
+  <a href="{{ url_for('main.cash_report') }}">التقرير</a></p>{% endif %}
 {% if branch_id is none %}<p class="hint">في عرض كل الفروع يعمل البحث بالباركود الدولي فقط؛ للبحث بكود بي كونيكت اختر فرعًا.</p>{% endif %}
 <div class="table-wrap"><table class="grid mid" id="stock-table">
 <thead><tr><th>الصنف</th><th>العبوة</th>{% for b in shown %}<th class="num">{{ b.name }}</th>{% endfor %}{% if shown|length > 1 %}<th class="num">الإجمالي</th>{% endif %}<th class="num">حد الطلب</th></tr></thead>

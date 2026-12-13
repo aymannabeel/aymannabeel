@@ -364,10 +364,52 @@ def stocktake_report(con, user, branch_id, branch_name, date_from=None, date_to=
     return save(wb)
 
 
+def cash_report(con, user, rows, totals, branch_name, date_from, date_to, show_voided=False):
+    """«تقرير الخزينة»: drawer counts vs the B-Connect balance. Amounts as numbers (EGP, 2 decimals)."""
+    import cash
+    wb = book()
+    info = info_block(con, "تقرير الخزينة (عدّ الخزينة مقابل رصيد بي كونيكت)", branch_name, date_from, date_to, user)
+    info.append(("العدّات الملغاة", "مضمنة (لا تدخل في الإجماليات)" if show_voided else "مستبعدة"))
+    ws = new_sheet(wb, "تقرير الخزينة", info,
+                   [("رقم", 7), ("التاريخ", 12), ("الوقت", 8), ("الفرع", 14), ("نوع العدّ", 14), ("المستخدم", 18),
+                    ("استلم من", 16), ("المعدود (جنيه)", 14), ("رصيد بي كونيكت (جنيه)", 16), ("الفرق (جنيه)", 13),
+                    ("النتيجة", 16), ("السبب", 24), ("ملاحظات", 22), ("ملغى", 7), ("سبب الإلغاء", 22)])
+    money_cols = (8, 9, 10)
+
+    def fmt_money(r):
+        for col in money_cols:
+            ws.cell(r, col).number_format = "#,##0.00"
+
+    for r in rows:
+        add_row(ws, [r["id"], r["counted_at"][:10], r["counted_at"][11:16], r["branch_name"], cash.SHIFTS[r["shift"]],
+                     r["user_name"], r["received_from"], r["counted"] / 100, r["bconnect"] / 100, r["diff"] / 100,
+                     cash.diff_text(r["diff"], r["result"]), r["reason"], r["notes"], yes(r["voided_at"]),
+                     r["void_reason"] or ""])
+        fmt_money(ws.max_row)
+    add_row(ws, [])
+    for label, value in (("عدد العدّات", totals["n"]),
+                         (f"إجمالي العجز ({totals['short_n']} عدّ)", totals["short"] / 100),
+                         (f"إجمالي الزيادة ({totals['surplus_n']} عدّ)", totals["surplus"] / 100),
+                         ("الصافي (زيادة − عجز)", totals["net"] / 100)):
+        add_row(ws, [None] * 8 + [label, value])
+        ws.cell(ws.max_row, 9).font = BOLD
+        ws.cell(ws.max_row, 10).font = BOLD
+        if not label.startswith("عدد"):
+            ws.cell(ws.max_row, 10).number_format = "#,##0.00"
+    ws2 = new_sheet(wb, "ملخص المستخدمين", info,
+                    [("المستخدم", 20), ("عدد العدّات", 12), ("عدد مرات العجز", 14), ("إجمالي العجز (جنيه)", 16),
+                     ("عدد مرات الزيادة", 14), ("إجمالي الزيادة (جنيه)", 16)])
+    for u in totals["users"]:
+        add_row(ws2, [u["user"], u["n"], u["short_n"], u["short"] / 100, u["surplus_n"], u["surplus"] / 100])
+        for col in (4, 6):
+            ws2.cell(ws2.max_row, col).number_format = "#,##0.00"
+    return save(wb)
+
+
 def full_dump(con, user):
     wb = book()
     tables = ["branches", "users", "drugs", "drug_barcodes", "drug_origin", "suppliers", "movements", "stocktakes", "stocktake_lines",
-              "rx_image_status", "settings", "audit_log"]
+              "cash_counts", "cash_voids", "rx_image_status", "settings", "audit_log"]
     for t in tables:
         cur = con.execute(f"SELECT * FROM {t} ORDER BY 1")
         names = [c[0] for c in cur.description if c[0] != "password_hash"]

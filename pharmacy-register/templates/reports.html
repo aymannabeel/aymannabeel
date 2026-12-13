@@ -31,6 +31,7 @@
   <a class="btn" href="{{ url_for('main.export', kind='register', **qs) }}">دفتر الأصناف (Excel)</a>
   <a class="btn" href="{{ url_for('main.export', kind='stock', **qs) }}">ملخص الأرصدة (Excel)</a>
   <a class="btn" href="{{ url_for('main.export', kind='stocktake', **qs) }}">تقرير الجرد (Excel)</a>
+  <a class="btn" href="{{ url_for('main.cash_report', branch=qs.get('branch')) }}">تقرير الخزينة</a>
   </div>
 </div>
 <p class="hint">{{ 'القيود الملغاة وقيود العكس مضمّنة ومعلّمة بسبب الإلغاء.' if f.show_reversed else 'القيود الملغاة لا تظهر (ولا قيود العكس الخاصة بها)، فالأرقام تمثل صافي الحركة الفعلية. كارت الصنف ودفتر الأصناف يعرضان كل شيء دائمًا.' }}</p>

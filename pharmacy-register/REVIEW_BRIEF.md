@@ -154,6 +154,21 @@ Flask + openpyxl only, no CDN or build step.
     and ensured once per process from `get_db`, so the live database needs no manual step. Drugs from the Excel import
     have no origin row. Admin list shows «أضافه: name — branch» and a filter `recent=1` (last 30 days). Audit details
     carry «بواسطة name (username) — branch» for drug/supplier/barcode changes. Tests: `tests/test_pharm_master.py`.
+18. **«الخزينة» — cash drawer counts** (`cash.py`, routes `/cash`, `/cash/<id>/void`, `/cash/report`,
+    `/cash/report/export`). A tracker of counts vs the hand-typed B-Connect drawer balance; NOT a cash ledger (no running
+    balance). Tables `cash_counts` and `cash_voids` are additive (`db.ADDITIONS`, created by init-db and lazily by
+    `get_db`), both with no-UPDATE/no-DELETE triggers; CHECKs enforce `diff = counted - bconnect`, a result consistent with
+    the stored tolerance, and a reason on every non-match. Amounts are integer piastres (`cash.parse_money`: Arabic-Indic
+    digits, ٫ decimal, ≤ 2 decimals, no sign). The counted total is always recomputed server-side from the note counts
+    (+ coins) or the explicit direct-total field; any total sent by the browser is ignored. Tolerance = setting
+    `cash_tolerance` (EGP, default 0), copied onto each row. Reason must be one of `cash.REASONS` («غير معروف» allowed);
+    «أخرى» needs text. Insert under `BEGIN IMMEDIATE` with the per-render nonce. Isolation: `scope_branch` everywhere;
+    sellers record for their own branch and only see their own counts of the last 24 h (no report/export/void → 403);
+    a pharmacist voids/reports only their branch (other branch → 403); admin any/all. Voids: pharmacist/admin with a
+    reason ≥ 3 chars; the count row is untouched; voided rows are hidden from the report by default and never enter
+    totals. Excel export in house style, audit-logged (`export cash ...`); `cash_count` / `cash_void` audited.
+    Admin stock screen shows the last non-voided count per branch. Included in the all-tables dump; the SQLite backup
+    copies the whole file. Tests: `tests/test_cash.py`.
 
 ## Known limitations / things worth a second look
 - Balance checks use the *current* total, not the balance at the (back-dated) business time, so the running
