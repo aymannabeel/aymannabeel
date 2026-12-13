@@ -12,7 +12,7 @@ import ledger
 from ledger import LedgerError, TYPE_LABELS
 
 BOLD = Font(bold=True)
-HEAD_FILL = PatternFill("solid", fgColor="DDEBF7")
+HEAD_FILL = PatternFill("solid", fgColor="DBEAFE")   # light blue, matches the app header tint
 THIN = Side(style="thin", color="999999")
 BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 

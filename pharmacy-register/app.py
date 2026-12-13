@@ -78,7 +78,7 @@ def create_app(test_config=None):
         resp.headers.setdefault("Referrer-Policy", "same-origin")
         resp.headers.setdefault("Content-Security-Policy",
                                 "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
-                                "script-src 'self'; frame-ancestors 'none'")
+                                "script-src 'self'; font-src 'self'; frame-ancestors 'none'")
         if request.endpoint != "static":
             resp.headers.setdefault("Cache-Control", "no-store")
         return resp

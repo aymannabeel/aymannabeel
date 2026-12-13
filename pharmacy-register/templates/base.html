@@ -1,27 +1,30 @@
-<!doctype html>
+{% from '_icons.html' import mark, icon %}<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{% endblock %} - سجل أدوية الجدول</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=7">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=8">
 </head>
-<body data-root="{{ request.script_root }}">
+<body data-root="{{ request.script_root }}" class="{{ 'staff' if g.user else 'guest' }}">
 {% if g.user %}
 <header class="top">
+  <div class="top-row">
+  <div class="brand">{{ mark() }}<span class="brand-name">{{ pharmacy_name }}</span></div>
   <div class="who"><span><b>{{ g.user.full_name }}</b> · {{ ROLE_LABELS[g.user.role] }} · {{ user_branch }}</span>
     <form method="post" action="{{ url_for('main.logout') }}" class="inline">{{ csrf_field() }}<button class="link">خروج</button></form>
   </div>
+  </div>
   {% set ep = request.endpoint or '' %}
   <nav class="nav">
-    <a href="{{ url_for('main.sale') }}" class="{{ 'on' if ep == 'main.sale' }}">بيع جديد</a>
-    <a href="{{ url_for('main.ops') }}" class="{{ 'on' if ep == 'main.ops' }}">وارد وحركات</a>
-    <a href="{{ url_for('main.stock') }}" class="{{ 'on' if ep in ('main.stock', 'main.item_card') }}">الأرصدة</a>
+    <a href="{{ url_for('main.sale') }}" class="{{ 'on' if ep == 'main.sale' }}">{{ icon('sale') }}<span>بيع جديد</span></a>
+    <a href="{{ url_for('main.ops') }}" class="{{ 'on' if ep == 'main.ops' }}">{{ icon('ops') }}<span>وارد وحركات</span></a>
+    <a href="{{ url_for('main.stock') }}" class="{{ 'on' if ep in ('main.stock', 'main.item_card') }}">{{ icon('stock') }}<span>الأرصدة</span></a>
     {% if g.user.role != 'seller' %}
-    <a href="{{ url_for('main.stocktake') }}" class="{{ 'on' if 'stocktake' in ep }}">الجرد</a>
-    <a href="{{ url_for('main.reports') }}" class="{{ 'on' if ep == 'main.reports' }}">التقارير</a>
+    <a href="{{ url_for('main.stocktake') }}" class="{{ 'on' if 'stocktake' in ep }}">{{ icon('stocktake') }}<span>الجرد</span></a>
+    <a href="{{ url_for('main.reports') }}" class="{{ 'on' if ep == 'main.reports' }}">{{ icon('reports') }}<span>التقارير</span></a>
     {% endif %}
-    {% if g.user.role == 'admin' %}<a href="{{ url_for('main.admin') }}" class="{{ 'on' if ep.startswith('main.admin') }}">الإدارة</a>{% endif %}
+    {% if g.user.role == 'admin' %}<a href="{{ url_for('main.admin') }}" class="{{ 'on' if ep.startswith('main.admin') }}">{{ icon('admin') }}<span>الإدارة</span></a>{% endif %}
   </nav>
 </header>
 {% if hosting_left is defined %}
@@ -45,6 +48,6 @@
 {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
 {% block content %}{% endblock %}
 </main>
-<script src="{{ url_for('static', filename='app.js') }}?v=7"></script>
+<script src="{{ url_for('static', filename='app.js') }}?v=8"></script>
 </body>
 </html>

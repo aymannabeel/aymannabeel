@@ -79,6 +79,7 @@ def banners():
     u = g.get("user")
     if not u:
         return out
+    out["pharmacy_name"] = db.get_setting(get_db(), "pharmacy_name")
     out["user_branch"] = branch_name(u["branch_id"])
     if u["role"] == "seller":
         return out
