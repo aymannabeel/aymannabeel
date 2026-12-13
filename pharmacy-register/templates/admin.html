@@ -112,6 +112,9 @@
   <div class="row"><label>الدور<select name="role" required>{% for r, l in ROLE_LABELS.items() %}<option value="{{ r }}" {{ 'selected' if edit and edit.role == r }}>{{ l }}</option>{% endfor %}</select></label>
   <label>الفرع (لغير المدير)<select name="branch_id"><option value="">—</option>{% for b in branches %}<option value="{{ b.id }}" {{ 'selected' if edit and edit.branch_id == b.id }}>{{ b.name }}</option>{% endfor %}</select></label></div>
   {% if edit %}<label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if edit.active }}> الحساب مفعّل</label>{% endif %}
+  <fieldset><legend>صلاحيات إضافية</legend>
+  <label class="check"><input type="checkbox" name="perm_cash_void" value="1" {{ 'checked' if edit and edit.id in voiders }}> يُسمح له بإلغاء عدّ الخزينة في فرعه</label>
+  <p class="hint">المدير له هذه الصلاحية دائمًا. الموظف لا يستطيع إلغاء عدّ سجّله بنفسه، وكل إلغاء يُسجَّل باسمه.</p></fieldset>
   <button class="btn primary">حفظ</button> {% if edit %}<a href="{{ url_for('main.admin_users') }}">إلغاء</a>{% endif %}
 </form>
 {% if edit %}
@@ -123,7 +126,7 @@
 </div>
 <div class="table-wrap"><table class="grid">
 <thead><tr><th>المستخدم</th><th>الاسم</th><th>الدور</th><th>الفرع</th><th>الحالة</th><th></th></tr></thead>
-<tbody>{% for u in users %}<tr class="{{ 'inactive' if not u.active }}"><td>{{ u.username }}</td><td>{{ u.full_name }}</td><td>{{ ROLE_LABELS[u.role] }}</td><td>{{ u.bname or 'كل الفروع' }}</td>
+<tbody>{% for u in users %}<tr class="{{ 'inactive' if not u.active }}"><td>{{ u.username }}</td><td>{{ u.full_name }}</td><td>{{ ROLE_LABELS[u.role] }}{% if u.id in voiders and u.role != 'admin' %}<br><small class="muted">+ إلغاء عدّ الخزينة</small>{% endif %}</td><td>{{ u.bname or 'كل الفروع' }}</td>
 <td>{% if not u.active %}<span class="ustat off">موقوف</span>{% elif locks[u.id] %}<span class="ustat locked">محظور مؤقتًا — يتبقى {{ locks[u.id] }} دقيقة</span>{% else %}<span class="ustat on">نشط</span>{% endif %}
 {% if locks[u.id] and not u.active %}<span class="ustat locked">محظور مؤقتًا — يتبقى {{ locks[u.id] }} دقيقة</span>{% endif %}</td>
 <td class="uactions"><a class="btn small" href="{{ url_for('main.admin_users', edit=u.id) }}">تعديل</a>

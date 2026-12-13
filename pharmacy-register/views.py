@@ -592,18 +592,44 @@ def cash_screen():
         # only the count just saved by this user, in this branch
         if not done or done["branch_id"] != branch_id or done["created_by"] != g.user["id"]:
             done = None
-    seller = g.user["role"] == "seller"
+    can_void = can_void_cash(con, g.user)
+    seller = g.user["role"] == "seller" and not can_void  # a seller trusted to void sees the branch list
     rows = cash.recent(con, branch_id, user=g.user if seller else None, limit=10 if not seller else 50)
     return render_template("cash.html", branch_id=branch_id, branch_name=branch_name(branch_id), branches=branches(),
-                           form=form, error=error, done=done, rows=rows, seller=seller, cash=cash,
+                           form=form, error=error, done=done, rows=rows, seller=seller, cash=cash, can_void=can_void,
                            users=_cash_users(con, branch_id), tol=cash.tolerance(con)), (400 if error else 200)
 
 
+def _set_cash_void(con, uid, on):
+    """Grant / withdraw the «إلغاء عدّ الخزينة» permission; returns True when it changed (for the audit log)."""
+    had = bool(con.execute("SELECT 1 FROM user_perms WHERE user_id=? AND perm='cash_void'", (uid,)).fetchone())
+    if on and not had:
+        con.execute("INSERT INTO user_perms(user_id, perm, granted_by, granted_at) VALUES(?, 'cash_void', ?, ?)",
+                    (uid, g.user["id"], db.now_s()))
+    elif had and not on:
+        con.execute("DELETE FROM user_perms WHERE user_id=? AND perm='cash_void'", (uid,))
+    if on != had:
+        audit("user_perm", f"#{uid} إلغاء_عدّ_الخزينة={'مسموح' if on else 'ممنوع'}")
+    return on != had
+
+
+def can_void_cash(con, user):
+    """Voiding a cash count: the admin, plus any user the admin granted it to on the users screen."""
+    return user["role"] == "admin" or bool(con.execute(
+        "SELECT 1 FROM user_perms WHERE user_id=? AND perm='cash_void'", (user["id"],)).fetchone())
+
+
 @bp.route("/cash/<int:cid>/void", methods=["POST"])
-@login_required(*ADMIN)  # owner's rule: only the pharmacy manager may void a cash count
+@login_required()
 def cash_void(cid):
     con = get_db()
+    if not can_void_cash(con, g.user):
+        abort(403)
     allowed = None if g.user["role"] == "admin" else g.user["branch_id"]
+    target = cash.get(con, cid)
+    if target and g.user["role"] != "admin" and target["created_by"] == g.user["id"]:
+        flash("لا يمكنك إلغاء عدّ سجّلته بنفسك. اطلب من المدير أو من زميل له صلاحية الإلغاء.", "error")
+        return redirect(url_for("main.cash_screen"))
     try:
         row = cash.void(con, g.user, cid, request.form.get("reason"), allowed)
         audit("cash_void", f"#{cid} فرع={branch_name(row['branch_id'])} سبب={request.form.get('reason', '').strip()}")
@@ -886,14 +912,16 @@ def admin_users():
                         _check_can_stop(con, cur)
                 con.execute("UPDATE users SET full_name=?, role=?, branch_id=?, active=? WHERE id=?",
                             (fm["full_name"].strip(), role, None if role == "admin" else bid, active, uid))
+                _set_cash_void(con, uid, role != "admin" and bool(fm.get("perm_cash_void")))
                 audit("user_update", f"#{uid} دور={role} فرع={bid} نشط={active}")
             else:
                 if len(fm.get("password", "")) < 6 or not fm.get("username", "").strip():
                     raise LedgerError("اسم المستخدم مطلوب وكلمة المرور 6 أحرف على الأقل")
                 try:
-                    create_user(con, fm["username"], fm["full_name"], fm["password"], role, bid)
+                    new_uid = create_user(con, fm["username"], fm["full_name"], fm["password"], role, bid)
                 except Exception:
                     raise LedgerError("اسم المستخدم موجود بالفعل") from None
+                _set_cash_void(con, new_uid, role != "admin" and bool(fm.get("perm_cash_void")))
                 audit("user_create", f"{fm['username']} دور={role} فرع={bid}")
             flash("تم الحفظ", "ok")
         except LedgerError as exc:
@@ -903,7 +931,8 @@ def admin_users():
                            ORDER BY u.active DESC, u.role, u.username""").fetchall()
     locks = {u["id"]: user_lock_minutes(con, u["username"]) for u in users}
     edit = con.execute("SELECT * FROM users WHERE id=?", (request.args.get("edit", type=int),)).fetchone()
-    return admin_page("users", users=users, edit=edit, locks=locks)
+    voiders = {r[0] for r in con.execute("SELECT user_id FROM user_perms WHERE perm='cash_void'")}
+    return admin_page("users", users=users, edit=edit, locks=locks, voiders=voiders)
 
 
 def _check_can_stop(con, u):

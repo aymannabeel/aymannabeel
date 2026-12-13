@@ -213,6 +213,13 @@ DEFAULT_SETTINGS = {
 # needs no manual step. Additive only.
 # drug_origin: who added a drug from the app's form, from which branch. Drugs from the Excel import have no row.
 ADDITIONS = """
+CREATE TABLE IF NOT EXISTS user_perms(
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  perm TEXT NOT NULL,
+  granted_by INTEGER REFERENCES users(id),
+  granted_at TEXT NOT NULL,
+  PRIMARY KEY(user_id, perm)
+);
 CREATE TABLE IF NOT EXISTS drug_origin(
   drug_id INTEGER PRIMARY KEY REFERENCES drugs(id),
   created_by INTEGER REFERENCES users(id),

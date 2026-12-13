@@ -369,3 +369,32 @@ def test_full_dump_includes_cash(login, con):
     r = login("admin").post("/admin/backup/excel")
     wb = load_workbook(io.BytesIO(r.data))
     assert "cash_counts" in wb.sheetnames and "cash_voids" in wb.sheetnames
+
+
+def test_void_permission_granted_per_user(login, con):
+    """Voiding is admin-only unless the admin grants it to a user on the users screen."""
+    sa, pa, ad = login("sellerA"), login("pharmA"), login("admin")
+    post_count(sa)                                    # 1: branch 1 by sellerA
+    post_count(pa)                                    # 2: branch 1 by pharmA
+    post_count(login("sellerB"))                      # 3: branch 2
+    pid = user(con, "pharmA")["id"]
+    assert pa.post("/cash/1/void", {"reason": "عدّ خاطئ"}).status_code == 403
+    # only the admin can grant it
+    assert pa.post("/admin/users", {"id": pid, "full_name": "ص", "role": "pharmacist", "branch_id": "1",
+                                    "active": "1", "perm_cash_void": "1"}).status_code == 403
+    r = ad.post("/admin/users", {"id": pid, "full_name": "صيدلي أ", "role": "pharmacist", "branch_id": "1",
+                                 "active": "1", "perm_cash_void": "1"})
+    assert r.status_code == 302 and "+ إلغاء عدّ الخزينة" in ad.get("/admin/users").data.decode()
+    assert "إلغاء هذا العدّ" in pa.get("/cash").data.decode()
+    assert pa.post("/cash/3/void", {"reason": "فرع آخر"}).status_code == 403          # own branch only
+    pa.post("/cash/2/void", {"reason": "عدّي أنا"})                                    # own count: refused
+    assert not con.execute("SELECT * FROM cash_voids").fetchall()
+    assert pa.post("/cash/1/void", {"reason": "عدّ خاطئ"}).status_code == 302
+    assert con.execute("SELECT voided_by FROM cash_voids WHERE count_id=1").fetchone()[0] == pid
+    assert sa.post("/cash/2/void", {"reason": "عدّ خاطئ"}).status_code == 403          # others still refused
+    # withdrawing it takes effect at once and is audited
+    ad.post("/admin/users", {"id": pid, "full_name": "صيدلي أ", "role": "pharmacist", "branch_id": "1", "active": "1"})
+    post_count(sa)
+    assert pa.post("/cash/4/void", {"reason": "عدّ خاطئ"}).status_code == 403
+    acts = [r[0] for r in con.execute("SELECT details FROM audit_log WHERE action='user_perm' ORDER BY id")]
+    assert len(acts) == 2 and "مسموح" in acts[0] and "ممنوع" in acts[1]

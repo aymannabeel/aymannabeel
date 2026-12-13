@@ -164,7 +164,7 @@ Flask + openpyxl only, no CDN or build step.
     `cash_tolerance` (EGP, default 0), copied onto each row. Reason must be one of `cash.REASONS` («غير معروف» allowed);
     «أخرى» needs text. Insert under `BEGIN IMMEDIATE` with the per-render nonce. Isolation: `scope_branch` everywhere;
     sellers record for their own branch and only see their own counts of the last 24 h (no report/export/void → 403);
-    a pharmacist reports only their branch (voiding is admin-only → 403) (other branch → 403); admin any/all. Voids: admin only, with a
+    a pharmacist reports only their branch (voiding is admin-only → 403) (other branch → 403); admin any/all. Voids: admin, or a user the admin granted `cash_void` in `user_perms` (own branch only, never a count they recorded themselves), with a
     reason ≥ 3 chars; the count row is untouched; voided rows are hidden from the report by default and never enter
     totals. Excel export in house style, audit-logged (`export cash ...`); `cash_count` / `cash_void` audited.
     Admin stock screen shows the last non-voided count per branch. Included in the all-tables dump; the SQLite backup
