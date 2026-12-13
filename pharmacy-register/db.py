@@ -199,7 +199,7 @@ CREATE TABLE IF NOT EXISTS submissions(nonce TEXT PRIMARY KEY, at TEXT NOT NULL)
 DEFAULT_SETTINGS = {
     "pharmacy_name": "الصيدلية",
     "late_window_hours": "24",
-    "rx_max_age_days": "5",
+    "rx_max_age_days": "0",
     "hosting_reminder_enabled": "1",
     "hosting_expiry_date": "",
     "hosting_reminder_days": "7",

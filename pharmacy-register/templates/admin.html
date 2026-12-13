@@ -26,7 +26,7 @@
 <form method="post" class="card form" action="{{ url_for('main.admin_drugs') }}">
   {{ csrf_field() }}<h2>{{ 'تعديل صنف' if ef else 'إضافة صنف' }}</h2>
   {% if ef %}<input type="hidden" name="id" value="{{ ef.id }}">{% if not is_admin %}<p class="hint">يمكنك تعديل صنف أضفته بنفسك ما دام لم تُسجَّل عليه أي حركة.</p>{% endif %}{% endif %}
-  <div class="row"><label>رقم الصنف (داخلي)<input name="code" required value="{{ src.code if src else '' }}"></label>
+  <div class="row"><label>رقم الصنف (داخلي)<input name="code" inputmode="numeric" placeholder="يتولّد تلقائيًا لو تُرك فارغًا" value="{{ src.code if src else '' }}"></label>
   <label>الاسم التجاري<input name="trade_name" required value="{{ src.trade_name if src else '' }}"></label></div>
   <div class="row"><label>المادة الفعالة<input name="ingredient" value="{{ src.ingredient if src else '' }}"></label>
   <label>التركيز<input name="strength" value="{{ src.strength if src else '' }}"></label></div>

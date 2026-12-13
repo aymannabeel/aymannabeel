@@ -230,6 +230,15 @@
     else if (p.hasAttribute('data-autofocus')) search.focus();
   });
 
+  /* ---- some barcode scanners send a control key (F12, Ctrl+Shift+I/J/C, Ctrl+J...) around the code, which
+     opens the browser's developer tools or downloads. Swallow those keys on staff pages. ---- */
+  if (document.addEventListener) document.addEventListener('keydown', function (e) {
+    var k = (e.key || '').toLowerCase();
+    var dev = e.key === 'F12' || ((e.ctrlKey || e.metaKey) && e.shiftKey && (k === 'i' || k === 'j' || k === 'c'));
+    var ctl = e.ctrlKey && !e.shiftKey && !e.altKey && (k === 'j' || k === 'u' || k === 'm');
+    if (dev || ctl) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+
   /* ---- scan guard: Enter never submits from a text field; a scan burst in another field is undone ---- */
   document.querySelectorAll('form[data-scan-guard]').forEach(function (form) {
     var FAST = 35, MIN_BURST = 6;

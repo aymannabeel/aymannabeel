@@ -31,6 +31,7 @@ def test_doctor_and_rx_date_required(con):
 
 def test_rx_date_rules(con):
     opening(con, 1, 1, 50)
+    db.set_setting(con, "rx_max_age_days", "5")  # the limit is off by default; switch it on for this test
     s, p = user(con, "sellerA"), user(con, "pharmA")
     with pytest.raises(LedgerError, match="في المستقبل"):
         ledger.post(con, s, 1, "sale", sale_data(rx_date="2026-12-14"))
@@ -58,6 +59,7 @@ def test_sale_screen_doctor_datalist_per_branch(app, login, con):
     html = login("sellerA").get("/sale").data.decode()
     assert '<option value="د. عادل فرع أ">' in html and "د. باسم فرع ب" not in html
     assert 'name="doctor_name" required' in html and 'name="rx_date" type="date" required' in html
+    db.set_setting(con, "rx_max_age_days", "5")
     r = login("sellerA").post("/sale", sale_data(rx_date="2026-11-01"))
     assert r.status_code == 400 and "الروشتة قديمة" in r.data.decode()
 
@@ -182,3 +184,18 @@ def test_receipt_route_and_reports(app, login, con):
     assert (b["المورد"], b["رقم فاتورة الشراء (بي كونيكت)"], b["الكمية"], b["رقم التشغيلة"], b["تاريخ الصلاحية"]) == \
         ("المتحدة", "BC-9001", 12, "L1", "2027-05-01")
     assert login("sellerA").get("/reports/export/receipts").status_code == 403
+
+
+def test_rx_age_open_by_default(con):
+    opening(con, 1, 1, 10)
+    assert db.get_setting(con, "rx_max_age_days") == "0"
+    ledger.post(con, user(con, "sellerA"), 1, "sale", sale_data(rx_date="2025-01-01"))  # very old: accepted
+
+
+def test_drug_number_generated_when_blank(login, con):
+    top = max(int(r[0]) for r in con.execute("SELECT code FROM drugs") if r[0].isdigit())
+    c = login("admin")
+    for name in ("صنف تلقائي أ", "صنف تلقائي ب"):
+        assert c.post("/admin/drugs", {"trade_name": name, "sub_per_main": "1", "tabs_per_sub": "1"}).status_code == 302
+    codes = [r[0] for r in con.execute("SELECT code FROM drugs WHERE trade_name LIKE 'صنف تلقائي%' ORDER BY id")]
+    assert codes == [str(top + 1), str(top + 2)]

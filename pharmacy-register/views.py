@@ -642,6 +642,15 @@ def _drugs_page(con, draft=None, dups=None):
                       draft=draft, dups=dups, recent=recent)
 
 
+def _next_drug_code(con):
+    """Next free drug number: one above the highest all-digit code (letters in old codes are ignored)."""
+    nums = [int(r[0]) for r in con.execute("SELECT code FROM drugs") if str(r[0]).isdigit() and len(str(r[0])) < 10]
+    n = max(nums, default=0) + 1
+    while con.execute("SELECT 1 FROM drugs WHERE code=?", (str(n),)).fetchone():
+        n += 1
+    return str(n)
+
+
 @bp.route("/admin/drugs", methods=["GET", "POST"])
 @login_required(*PHARM)
 def admin_drugs():
@@ -659,8 +668,10 @@ def admin_drugs():
             v["min_stock"] = ledger.parse_qty(fm.get("min_stock") or "0", True)
             v["sub_per_main"] = ledger.parse_qty(fm.get("sub_per_main") or "1")
             v["tabs_per_sub"] = ledger.parse_qty(fm.get("tabs_per_sub") or "1")
-            if not v["code"] or not v["trade_name"]:
-                raise LedgerError("الكود والاسم التجاري مطلوبان")
+            if not v["trade_name"]:
+                raise LedgerError("الاسم التجاري مطلوب")
+            if not v["code"]:  # blank number: keep the old one on edit, otherwise take the next free number
+                v["code"] = old["code"] if fm.get("id") else _next_drug_code(con)
             cols = list(v)
             if fm.get("id"):
                 if old["sub_per_main"] != v["sub_per_main"] and exports.has_history(con, old["id"]):
