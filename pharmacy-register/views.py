@@ -600,7 +600,7 @@ def cash_screen():
 
 
 @bp.route("/cash/<int:cid>/void", methods=["POST"])
-@login_required(*PHARM)
+@login_required(*ADMIN)  # owner's rule: only the pharmacy manager may void a cash count
 def cash_void(cid):
     con = get_db()
     allowed = None if g.user["role"] == "admin" else g.user["branch_id"]

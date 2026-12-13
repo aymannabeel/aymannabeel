@@ -59,7 +59,7 @@
   </fieldset>
   <label>ملاحظات <small class="muted">(اختياري)</small><input name="notes" maxlength="300" value="{{ form.get('notes', '') }}"></label>
   <button class="btn primary big">حفظ عدّ الخزينة</button>
-  <p class="hint">الوقت والفرع واسم المستخدم تُسجَّل تلقائيًا. الإجمالي يُعاد حسابه في السيرفر. العدّ لا يُعدَّل بعد الحفظ؛ للتصحيح يلغيه الصيدلي/المدير ثم يُسجَّل عدّ جديد.</p>
+  <p class="hint">الوقت والفرع واسم المستخدم تُسجَّل تلقائيًا. الإجمالي يُعاد حسابه في السيرفر. العدّ لا يُعدَّل بعد الحفظ؛ للتصحيح يلغيه مدير الصيدلية ثم يُسجَّل عدّ جديد.</p>
 </form>
 
 <div class="head-row"><h2>{{ 'عدّاتك خلال آخر 24 ساعة' if seller else 'آخر 10 عدّات للفرع' }}</h2>
@@ -71,7 +71,7 @@
   <div class="ci-mid">{{ chip(r) }} <span class="muted">معدود {{ cash.egp(r.counted) }} · بي كونيكت {{ cash.egp(r.bconnect) }}</span></div>
   <div class="ci-meta muted">{{ r.user_name }}{% if r.received_from %} · استلم من {{ r.received_from }}{% endif %}{% if r.reason %} · السبب: {{ r.reason }}{% endif %}{% if r.notes %} · {{ r.notes }}{% endif %}</div>
   {% if r.voided_at %}<div class="ci-meta">أُلغي بواسطة {{ r.voided_by_name }} (<bdi dir="ltr">{{ r.voided_at[:16] }}</bdi>): {{ r.void_reason }}</div>
-  {% elif not seller %}
+  {% elif g.user.role == 'admin' %}
   <details class="void"><summary>إلغاء هذا العدّ</summary>
     <form method="post" action="{{ url_for('main.cash_void', cid=r.id) }}" class="inline-form" data-once>
       {{ csrf_field() }}<input type="hidden" name="back" value="{{ url_for('main.cash_screen', branch=branch_id if g.user.role == 'admin' else None) }}">

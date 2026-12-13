@@ -238,12 +238,15 @@ def test_db_checks(con):
 def test_void_flow(login, con):
     sa, pa = login("sellerA"), login("pharmA")
     post_count(sa, bconnect="1289", reason_choice="غير معروف", notes="خطأ")
-    r = pa.post("/cash/1/void", {"reason": "x", "back": "/cash"})
+    assert pa.post("/cash/1/void", {"reason": "أخطأ في عدّ ورق المية"}).status_code == 403   # manager only
+    assert "إلغاء هذا العدّ" not in pa.get("/cash").data.decode()
+    ad = login("admin")
+    r = ad.post("/cash/1/void", {"reason": "x", "back": "/cash"})
     assert r.status_code == 302 and not con.execute("SELECT * FROM cash_voids").fetchall()
-    r = pa.post("/cash/1/void", {"reason": "أخطأ في عدّ ورق المية", "back": "/cash"})
+    r = ad.post("/cash/1/void", {"reason": "أخطأ في عدّ ورق المية", "back": "/cash"})
     assert r.status_code == 302
     v = con.execute("SELECT * FROM cash_voids").fetchone()
-    assert v["voided_by"] == user(con, "pharmA")["id"] and v["reason"] == "أخطأ في عدّ ورق المية"
+    assert v["voided_by"] == user(con, "admin")["id"] and v["reason"] == "أخطأ في عدّ ورق المية"
     assert rows(con)[0]["result"] == "short"                                   # the count itself untouched
     with pytest.raises(LedgerError):
         cash.void(con, user(con, "pharmA"), 1, "مرة تانية", 1)
@@ -267,7 +270,7 @@ def _seed(login, monkeypatch):
     post_count(pa, bconnect="1243.50", reason_choice="فكة")            # surplus 10
     post_count(sa, bconnect="1263.50", reason_choice="غير معروف")      # short 10 -> voided below
     post_count(sb, bconnect="1000", reason_choice="غير معروف")         # branch 2, surplus 253.50
-    pa.post("/cash/4/void", {"reason": "عدّ خاطئ"})
+    login("admin").post("/cash/4/void", {"reason": "عدّ خاطئ"})
 
 
 def test_report_totals_and_filters(login, con, monkeypatch):
