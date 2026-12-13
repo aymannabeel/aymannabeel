@@ -18,9 +18,13 @@
     {% endif %}
   </div>
   {% if op == 'receipt' %}
+  {% if not suppliers %}<div class="flash error">لا يوجد موردون مسجلون بعد.
+    {% if g.user.role == 'admin' %}<a href="{{ url_for('main.admin_suppliers') }}">أضف موردًا من الإدارة</a>{% else %}اطلب من المدير إضافة الموردين.{% endif %}</div>{% endif %}
   <div class="row">
-    <label>المورد<input name="supplier" required value="{{ form.get('supplier', '') }}"></label>
-    <label>رقم الفاتورة<input name="invoice_no" value="{{ form.get('invoice_no', '') }}"></label>
+    <label>المورد<select name="supplier_id" required data-remember="sup-{{ branch_id }}">
+      <option value="">— اختر المورد —</option>
+      {% for sp in suppliers %}<option value="{{ sp.id }}" {{ 'selected' if (form.get('supplier_id') or last_supplier) == sp.id|string }}>{{ sp.name }}</option>{% endfor %}</select></label>
+    <label>رقم فاتورة الشراء (بي كونيكت)<input name="invoice_no" required autocomplete="off" value="{{ form.get('invoice_no', '') }}"></label>
   </div>
   <div class="row">
     <label>رقم التشغيلة<input name="batch_no" value="{{ form.get('batch_no', '') }}"></label>

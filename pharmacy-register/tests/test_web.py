@@ -8,7 +8,7 @@ from openpyxl import Workbook, load_workbook
 
 import db
 import ledger
-from conftest import NID, PHONE, opening, sale_data, user
+from conftest import NID, PHONE, opening, receipt_data, sale_data, user
 
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 2000
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
@@ -76,8 +76,7 @@ def test_branch_isolation(app, login, con):
                     "/api/customer?phone=" + PHONE + "&branch=2", "/ops?branch=2"]:
             assert c.get(url).status_code == 403, (uname, url)
         assert c.post("/sale", sale_data(branch_id="2")).status_code == 403
-        assert c.post("/ops", {"op": "receipt", "branch_id": "2", "drug_id": "1", "qty": "5",
-                               "supplier": "x"}).status_code == 403
+        assert c.post("/ops", dict(receipt_data(), op="receipt", branch_id="2")).status_code == 403
         page = c.get("/stock").data.decode()
         assert "فرع ب" not in page.split("<main>")[1]
         # API without branch param uses own branch
@@ -178,8 +177,8 @@ def _sheet_rows(data, title=None):
 def test_excel_exports(app, login, con):
     ph = user(con, "pharmA")
     opening(con, 1, 1, 20)
-    ledger.post(con, ph, 1, "receipt", {"drug_id": 1, "qty": 5, "supplier": "المورد", "batch_no": "B1",
-                                        "expiry_date": "2027-01-10"})
+    ledger.post(con, ph, 1, "receipt", receipt_data(qty=5, invoice_no="BC-77", batch_no="B1",
+                                                    expiry_date="2027-01-10"))
     s1, _ = ledger.post(con, ph, 1, "sale", sale_data(qty=2, doctor_name="د. سامي"), rx_image="abc.jpg")
     s2, _ = ledger.post(con, ph, 1, "sale", sale_data(qty=1, moved_at="2026-12-13T08:00"))
     ledger.reverse(con, ph, s1, "خطأ", 1)

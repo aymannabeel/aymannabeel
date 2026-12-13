@@ -2,6 +2,7 @@
 import datetime as dt
 import io
 import os
+import sqlite3
 import tempfile
 
 from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template,
@@ -176,7 +177,11 @@ def sale():
     sales = [m for m in ledger.query_movements(con, branch_id, today_activity=today, mtype="sale")][::-1]
     last_gov = con.execute("SELECT governorate FROM movements WHERE branch_id=? AND type='sale' "
                            "AND governorate IS NOT NULL ORDER BY id DESC LIMIT 1", (branch_id,)).fetchone()
-    return render_template("sale.html", drugs=drug_list(branch_id), branch_id=branch_id,
+    doctors = [r[0] for r in con.execute(
+        """SELECT doctor_name FROM movements WHERE branch_id=? AND type='sale' AND doctor_name IS NOT NULL
+           GROUP BY doctor_name ORDER BY MAX(id) DESC LIMIT 300""", (branch_id,))]
+    return render_template("sale.html", drugs=drug_list(branch_id), branch_id=branch_id, doctors=doctors,
+                           rx_max_age=db.get_setting(con, "rx_max_age_days"), today=db.now().date().isoformat(),
                            branch_name=branch_name(branch_id), branches=branches(), sales=sales, form=form,
                            error=error, governorates=GOVERNORATES,
                            last_gov=last_gov["governorate"] if last_gov else "",
@@ -247,11 +252,15 @@ def ops():
             return redirect(url_for("main.ops", op=op, branch=branch_id if g.user["role"] == "admin" else None))
         except (LedgerError, ValueError) as exc:
             error = str(exc) if isinstance(exc, LedgerError) else "بيانات غير صحيحة"
+    suppliers = con.execute("SELECT id, name FROM suppliers WHERE active=1 ORDER BY name").fetchall()
+    last_sup = con.execute("SELECT supplier_id FROM movements WHERE branch_id=? AND type='receipt' "
+                           "ORDER BY id DESC LIMIT 1", (branch_id,)).fetchone()
     recent = ledger.query_movements(con, branch_id, limit=15,
                                     mtype={"transfer": "transfer_out"}.get(op, op))[::-1]
     return render_template("ops.html", op=op, ops=[o for o in OPS if g.user["role"] in OPS[o]],
                            drugs=drug_list(branch_id), branch_id=branch_id, branch_name=branch_name(branch_id),
-                           branches=branches(), form=form, error=error, recent=recent,
+                           branches=branches(), form=form, error=error, recent=recent, suppliers=suppliers,
+                           last_supplier=str(last_sup[0]) if last_sup else "",
                            late_hours=db.get_setting(con, "late_window_hours")), (400 if error else 200)
 
 
@@ -354,7 +363,9 @@ def report_filters():
                 date_from=date_arg("from"), date_to=date_arg("to"),
                 drug_id=request.args.get("drug_id", type=int) or None,
                 mtype=request.args.get("type") if request.args.get("type") in TYPE_LABELS else None,
-                q=(request.args.get("q") or "").strip() or None)
+                q=(request.args.get("q") or "").strip() or None,
+                supplier_id=request.args.get("supplier_id", type=int) or None,
+                invoice=(request.args.get("invoice") or "").strip() or None)
 
 
 @bp.route("/reports")
@@ -365,7 +376,9 @@ def reports():
         f["date_from"] = db.now().date().replace(day=1).isoformat()
     rows = ledger.query_movements(get_db(), limit=500, **f)
     drugs = get_db().execute("SELECT id, code, trade_name FROM drugs ORDER BY trade_name").fetchall()
-    return render_template("reports.html", rows=rows, f=f, drugs=drugs, branches=branches(False))
+    suppliers = get_db().execute("SELECT id, name, active FROM suppliers ORDER BY name").fetchall()
+    return render_template("reports.html", rows=rows, f=f, drugs=drugs, suppliers=suppliers,
+                           branches=branches(False))
 
 
 @bp.route("/reports/export/<kind>")
@@ -378,6 +391,10 @@ def export(kind):
         data, n = exports.sales_log(con, g.user, f["branch_id"], bname, f["date_from"], f["date_to"],
                                     f["drug_id"], f["q"])
         name = f"sales-log-{stamp}.xlsx"
+    elif kind == "receipts":
+        data, n = exports.receipts_log(con, g.user, f["branch_id"], bname, f["date_from"], f["date_to"],
+                                       f["drug_id"], f["supplier_id"], f["invoice"])
+        name = f"receipts-log-{stamp}.xlsx"
     elif kind == "register":
         if f["branch_id"] is None:
             flash("اختر فرعًا لتصدير دفتر الأصناف", "error")
@@ -537,6 +554,40 @@ def admin_user_password(uid):
     return redirect(url_for("main.admin_users"))
 
 
+@bp.route("/admin/suppliers", methods=["GET", "POST"])
+@login_required(*ADMIN)
+def admin_suppliers():
+    con = get_db()
+    if request.method == "POST":
+        fm = request.form
+        name, phone, notes = (fm.get(k, "").strip() for k in ("name", "phone", "notes"))
+        phone = ledger.digits(phone)
+        try:
+            if not name:
+                raise LedgerError("اسم المورد مطلوب")
+            try:
+                if fm.get("id"):
+                    active = 1 if fm.get("active") else 0
+                    n = con.execute("UPDATE suppliers SET name=?, phone=?, notes=?, active=? WHERE id=?",
+                                    (name, phone, notes, active, int(fm["id"]))).rowcount
+                    if not n:
+                        abort(404)
+                    audit("supplier_update", f"#{fm['id']} {name} نشط={active}")
+                else:
+                    con.execute("INSERT INTO suppliers(name, phone, notes) VALUES(?,?,?)", (name, phone, notes))
+                    audit("supplier_create", name)
+            except sqlite3.IntegrityError:
+                raise LedgerError("يوجد مورد بنفس الاسم") from None
+            flash("تم حفظ المورد", "ok")
+        except LedgerError as exc:
+            flash(str(exc), "error")
+        return redirect(url_for("main.admin_suppliers"))
+    edit = con.execute("SELECT * FROM suppliers WHERE id=?", (request.args.get("edit", type=int),)).fetchone()
+    rows = con.execute("""SELECT s.*, COUNT(m.id) n FROM suppliers s LEFT JOIN movements m ON m.supplier_id=s.id
+                          GROUP BY s.id ORDER BY s.active DESC, s.name""").fetchall()
+    return admin_page("suppliers", suppliers=rows, edit=edit)
+
+
 @bp.route("/admin/branches", methods=["GET", "POST"])
 @login_required(*ADMIN)
 def admin_branches():
@@ -562,7 +613,7 @@ def admin_branches():
     return admin_page("branches")
 
 
-SETTING_KEYS = ("pharmacy_name", "late_window_hours", "hosting_reminder_enabled", "hosting_expiry_date",
+SETTING_KEYS = ("pharmacy_name", "late_window_hours", "rx_max_age_days", "hosting_reminder_enabled", "hosting_expiry_date",
                 "hosting_reminder_days")
 
 
@@ -575,6 +626,7 @@ def admin_settings():
         try:
             vals = {"pharmacy_name": fm.get("pharmacy_name", "").strip() or "الصيدلية",
                     "late_window_hours": str(ledger.parse_qty(fm.get("late_window_hours"), True)),
+                    "rx_max_age_days": str(ledger.parse_qty(fm.get("rx_max_age_days") or "0", True)),
                     "hosting_reminder_enabled": "1" if fm.get("hosting_reminder_enabled") else "0",
                     "hosting_expiry_date": ledger.parse_date(fm.get("hosting_expiry_date"), "تاريخ الانتهاء") or "",
                     "hosting_reminder_days": str(ledger.parse_qty(fm.get("hosting_reminder_days") or "7", True))}

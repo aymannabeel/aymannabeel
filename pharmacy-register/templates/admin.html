@@ -3,7 +3,7 @@
 {% block content %}
 <h1>الإدارة</h1>
 <div class="tabs">
-  {% for ep, label in [('main.admin_drugs', 'الأصناف'), ('main.admin_users', 'المستخدمون'), ('main.admin_branches', 'الفروع'), ('main.admin_settings', 'الإعدادات'), ('main.admin_backup', 'النسخ الاحتياطي والمساحة'), ('main.admin_audit', 'سجل المراجعة')] %}
+  {% for ep, label in [('main.admin_drugs', 'الأصناف'), ('main.admin_suppliers', 'الموردون'), ('main.admin_users', 'المستخدمون'), ('main.admin_branches', 'الفروع'), ('main.admin_settings', 'الإعدادات'), ('main.admin_backup', 'النسخ الاحتياطي والمساحة'), ('main.admin_audit', 'سجل المراجعة')] %}
   <a href="{{ url_for(ep) }}" class="{{ 'on' if request.endpoint == ep }}">{{ label }}</a>{% endfor %}
 </div>
 
@@ -61,6 +61,22 @@
 <tbody>{% for u in users %}<tr class="{{ 'inactive' if not u.active }}"><td>{{ u.username }}</td><td>{{ u.full_name }}</td><td>{{ ROLE_LABELS[u.role] }}</td><td>{{ u.bname or 'كل الفروع' }}</td><td>{{ 'مفعّل' if u.active else 'موقوف' }}</td><td><a href="{{ url_for('main.admin_users', edit=u.id) }}">تعديل</a></td></tr>{% endfor %}</tbody>
 </table></div>
 
+{% elif section == 'suppliers' %}
+<form method="post" class="card form narrow">
+  {{ csrf_field() }}<h2>{{ 'تعديل مورد' if edit else 'مورد جديد' }}</h2>
+  {% if edit %}<input type="hidden" name="id" value="{{ edit.id }}">{% endif %}
+  <label>اسم المورد<input name="name" required value="{{ edit.name if edit else '' }}"></label>
+  <label>التليفون<input name="phone" type="tel" value="{{ edit.phone if edit else '' }}"></label>
+  <label>ملاحظات<input name="notes" value="{{ edit.notes if edit else '' }}"></label>
+  {% if edit %}<label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if edit.active }}> مفعّل (الإيقاف يخفيه من شاشة الوارد ولا يحذفه)</label>{% endif %}
+  <button class="btn primary">حفظ</button> {% if edit %}<a href="{{ url_for('main.admin_suppliers') }}">إلغاء</a>{% endif %}
+</form>
+<div class="table-wrap"><table class="grid">
+<thead><tr><th>المورد</th><th>التليفون</th><th>ملاحظات</th><th class="num">حركات وارد</th><th>الحالة</th><th></th></tr></thead>
+<tbody>{% for sp in suppliers %}<tr class="{{ 'inactive' if not sp.active }}"><td>{{ sp.name }}</td><td>{{ sp.phone }}</td><td>{{ sp.notes }}</td><td class="num">{{ sp.n }}</td><td>{{ 'مفعّل' if sp.active else 'موقوف' }}</td><td><a href="{{ url_for('main.admin_suppliers', edit=sp.id) }}">تعديل</a></td></tr>
+{% else %}<tr><td colspan="6" class="empty">لا يوجد موردون بعد</td></tr>{% endfor %}</tbody>
+</table></div>
+
 {% elif section == 'branches' %}
 <div class="table-wrap"><table class="grid">
 <thead><tr><th>#</th><th>اسم الفرع</th><th>مفعّل</th><th></th></tr></thead>
@@ -76,6 +92,7 @@
   {{ csrf_field() }}
   <label>اسم الصيدلية (يظهر في ملفات Excel)<input name="pharmacy_name" value="{{ s.pharmacy_name }}"></label>
   <label>مدة التسجيل المتأخر المسموحة للبائع (ساعات)<input name="late_window_hours" inputmode="numeric" value="{{ s.late_window_hours }}"></label>
+  <label>أقصى عمر للروشتة بالأيام (0 = بلا حد)<input name="rx_max_age_days" inputmode="numeric" value="{{ s.rx_max_age_days }}"></label>
   <fieldset><legend>تذكير تجديد الاستضافة (PythonAnywhere المجاني)</legend>
   <label class="check"><input type="checkbox" name="hosting_reminder_enabled" value="1" {{ 'checked' if s.hosting_reminder_enabled == '1' }}> تفعيل التذكير (ألغِه عند الاشتراك المدفوع)</label>
   <label>تاريخ انتهاء الاستضافة<input type="date" name="hosting_expiry_date" value="{{ s.hosting_expiry_date }}"></label>

@@ -5,14 +5,14 @@ import pytest
 
 import db
 import ledger
-from conftest import FIXED_NOW, NID, opening, sale_data, user
+from conftest import FIXED_NOW, NID, opening, receipt_data, sale_data, user
 from ledger import LedgerError
 
 
 def test_balance_arithmetic_all_types(con):
     adm, ph = user(con, "admin"), user(con, "pharmA")
     opening(con, 1, 1, 100)
-    ledger.post(con, ph, 1, "receipt", {"drug_id": 1, "qty": 20, "supplier": "المتحدة"})
+    ledger.post(con, ph, 1, "receipt", receipt_data(qty=20))
     ledger.post(con, ph, 1, "sale", sale_data(qty=5))
     ledger.post(con, ph, 1, "return", {"drug_id": 1, "qty": 2, "customer_name": "أحمد"})
     ledger.post(con, ph, 1, "disposal", {"drug_id": 1, "qty": 3, "notes": "منتهي"})
@@ -75,7 +75,7 @@ def test_reversal_restores_and_marks(con):
 
 def test_reversal_cannot_make_negative(con):
     ph = user(con, "pharmA")
-    rid, _ = ledger.post(con, ph, 1, "receipt", {"drug_id": 1, "qty": 5, "supplier": "x"})
+    rid, _ = ledger.post(con, ph, 1, "receipt", receipt_data(qty=5))
     ledger.post(con, ph, 1, "sale", sale_data(qty=4))
     with pytest.raises(LedgerError, match="أكبر من الرصيد"):
         ledger.reverse(con, ph, rid, "فاتورة خطأ", 1)
@@ -110,7 +110,7 @@ def test_stocktake_adjustments_and_reasons(con):
 
 def _late(con, username, hours, mtype="sale"):
     t = (FIXED_NOW - dt.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M")
-    data = sale_data(moved_at=t) if mtype == "sale" else {"drug_id": 1, "qty": 1, "supplier": "x", "moved_at": t}
+    data = sale_data(moved_at=t, rx_date=t[:10]) if mtype == "sale" else receipt_data(qty=1, moved_at=t)
     return ledger.post(con, user(con, username), 1, mtype, data)
 
 

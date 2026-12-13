@@ -50,6 +50,13 @@ CREATE TABLE IF NOT EXISTS drugs(
   min_stock INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS suppliers(
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  phone TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1
+);
 CREATE TABLE IF NOT EXISTS stocktakes(
   id INTEGER PRIMARY KEY,
   branch_id INTEGER NOT NULL REFERENCES branches(id),
@@ -74,12 +81,15 @@ CREATE TABLE IF NOT EXISTS movements(
   stocktake_id INTEGER REFERENCES stocktakes(id),
   customer_name TEXT, customer_phone TEXT, national_id TEXT, governorate TEXT,
   address TEXT, doctor_name TEXT, rx_date TEXT, rx_image TEXT,
-  supplier TEXT, invoice_no TEXT, batch_no TEXT, expiry_date TEXT
+  supplier_id INTEGER REFERENCES suppliers(id), invoice_no TEXT, batch_no TEXT, expiry_date TEXT,
+  CHECK (type <> 'receipt' OR (supplier_id IS NOT NULL AND length(trim(invoice_no)) > 0)),
+  CHECK (type <> 'sale' OR (length(trim(doctor_name)) > 0 AND rx_date IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS ix_mov_bd ON movements(branch_id, drug_id);
 CREATE INDEX IF NOT EXISTS ix_mov_time ON movements(moved_at);
 CREATE INDEX IF NOT EXISTS ix_mov_phone ON movements(customer_phone);
 CREATE INDEX IF NOT EXISTS ix_mov_nid ON movements(national_id);
+CREATE INDEX IF NOT EXISTS ix_mov_invoice ON movements(invoice_no);
 
 -- Immutability: the ledger can only grow.
 CREATE TRIGGER IF NOT EXISTS movements_no_update BEFORE UPDATE ON movements
@@ -147,6 +157,7 @@ CREATE TABLE IF NOT EXISTS submissions(nonce TEXT PRIMARY KEY, at TEXT NOT NULL)
 DEFAULT_SETTINGS = {
     "pharmacy_name": "الصيدلية",
     "late_window_hours": "24",
+    "rx_max_age_days": "5",
     "hosting_reminder_enabled": "1",
     "hosting_expiry_date": "",
     "hosting_reminder_days": "7",

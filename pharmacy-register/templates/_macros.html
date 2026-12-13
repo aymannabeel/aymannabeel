@@ -24,11 +24,11 @@
 </div>
 {% endmacro %}
 
-{% macro movements_table(rows, back, show_branch=False, running=None, show_drug=True) %}
+{% macro movements_table(rows, back, show_branch=False, running=None, show_drug=True, show_rx=False) %}
 <div class="table-wrap">
 <table class="grid">
 <thead><tr><th>#</th><th>التاريخ</th>{% if show_branch %}<th>الفرع</th>{% endif %}{% if show_drug %}<th>الصنف</th>{% endif %}<th>النوع</th>
-<th>الكمية</th>{% if running %}<th>الرصيد</th>{% endif %}<th>البيان</th><th>المستخدم</th><th></th></tr></thead>
+<th>الكمية</th>{% if running %}<th>الرصيد</th>{% endif %}<th>البيان</th>{% if show_rx %}<th>الطبيب</th><th>تاريخ الروشتة</th>{% endif %}<th>المستخدم</th><th></th></tr></thead>
 <tbody>
 {% for item in rows %}{% set m = item[0] if running else item %}
 <tr class="{{ 'reversed' if m.reversed_by }} {{ 'late' if m.is_late }}">
@@ -39,15 +39,16 @@
   <td>{{ TYPE_LABELS[m.type] }}{% if m.reversal_of %} <small>لحركة #{{ m.reversal_of }}</small>{% endif %}</td>
   <td class="num {{ 'in' if m.qty > 0 else 'out' }}">{{ '+' if m.qty > 0 }}{{ m.qty }}</td>
   {% if running %}<td class="num"><b>{{ item[1] }}</b></td>{% endif %}
-  <td>
+  <td class="desc">
     {% if m.type == 'sale' or m.type == 'return' %}{{ m.customer_name }} <span class="nowrap">{{ m.customer_phone or '' }}</span>
       {% if m.national_id %}<br><small>ق: {{ m.national_id }} · {{ m.governorate or '' }}</small>{% endif %}
-      {% if m.doctor_name %}<br><small>الطبيب: {{ m.doctor_name }}{% if m.rx_date %} · <bdi dir="ltr">{{ m.rx_date }}</bdi>{% endif %}</small>{% endif %}
-    {% elif m.type == 'receipt' %}{{ m.supplier }}{% if m.invoice_no %} · فاتورة {{ m.invoice_no }}{% endif %}{% if m.batch_no %} · تشغيلة {{ m.batch_no }}{% endif %}{% if m.expiry_date %} · صلاحية <bdi dir="ltr">{{ m.expiry_date }}</bdi>{% endif %}
+      {% if m.doctor_name and not show_rx %}<br><small>الطبيب: {{ m.doctor_name }}{% if m.rx_date %} · <bdi dir="ltr">{{ m.rx_date }}</bdi>{% endif %}</small>{% endif %}
+    {% elif m.type == 'receipt' %}{{ m.supplier }}{% if m.invoice_no %} · فاتورة شراء <bdi>{{ m.invoice_no }}</bdi>{% endif %}{% if m.batch_no %} · تشغيلة {{ m.batch_no }}{% endif %}{% if m.expiry_date %} · صلاحية <bdi dir="ltr">{{ m.expiry_date }}</bdi>{% endif %}
     {% endif %}
     {% if m.notes %}<br><small>{{ m.notes }}</small>{% endif %}
     {% if m.reversed_by %}<br><span class="tag rev">ملغاة بالحركة #{{ m.reversed_by }}: {{ m.reversal_reason }}</span>{% endif %}
   </td>
+  {% if show_rx %}<td>{{ m.doctor_name or '' }}</td><td class="nowrap"><bdi dir="ltr">{{ m.rx_date or '' }}</bdi></td>{% endif %}
   <td>{{ m.user_name }}</td>
   <td class="actions">
     {% if m.rx_image %}{% if m.rx_deleted_at %}<span class="tag">روشتة مؤرشفة</span>{% else %}<a href="{{ url_for('main.rx_image', mid=m.id) }}" target="_blank" rel="noopener"><img class="thumb" src="{{ url_for('main.rx_image', mid=m.id) }}" alt="روشتة" loading="lazy"></a>{% endif %}{% endif %}
@@ -61,6 +62,6 @@
     {% endif %}
   </td>
 </tr>
-{% else %}<tr><td colspan="10" class="empty">لا توجد حركات</td></tr>{% endfor %}
+{% else %}<tr><td colspan="12" class="empty">لا توجد حركات</td></tr>{% endfor %}
 </tbody></table></div>
 {% endmacro %}

@@ -15,7 +15,7 @@ Flask + openpyxl only, no CDN or build step.
 | `app.py` | factory, config, secret key, session/user loading, **CSRF**, security headers, `scope_branch()`, CLI `init-db` / `reset-password` |
 | `views.py` | routes; every stock/movement read or write is scoped through `scope_branch()` or an explicit branch check |
 | `templates/`, `static/` | Jinja templates, hand-written CSS and vanilla JS (client-side only, server re-validates) |
-| `tests/` | pytest (36 tests) |
+| `tests/` | pytest (47 tests): `test_ledger.py`, `test_web.py`, `test_rx_suppliers.py` |
 
 ## Invariants and where each one is enforced
 1. **Ledger is append-only.** `movements` triggers `movements_no_update` / `movements_no_delete`
@@ -43,6 +43,19 @@ Flask + openpyxl only, no CDN or build step.
    national ID (14 digits, century digit 2/3, valid non-future birth date), governorate from the fixed list of 27 —
    `ledger.validate_fields()` / `check_national_id()`. Arabic-Indic digits normalised by `ledger.digits()`.
    Tests: `test_national_id_validation`, `test_sale_required_fields`, `test_sale_flow_and_customer_suggest`.
+   Doctor name and prescription date are required (`validate_fields` + a table CHECK on `type='sale'`);
+   `ledger.check_rx_date()` refuses a future date, a date after the sale's business date, and a prescription
+   older than setting `rx_max_age_days` (default 5, 0 = no limit) measured from the business date.
+   Both appear as columns in the on-screen report and the Excel sales log. Doctor-name suggestions are
+   per branch. Tests: `test_rx_suppliers.py::test_doctor_and_rx_date_required`, `test_rx_date_rules`, `test_rx_columns_*`.
+8b. **Receipts**: `supplier_id` must reference an *active* row of the `suppliers` master; the purchase invoice
+   number (B-Connect, typed by hand) is required, Arabic-Indic digits normalised and trimmed. A table CHECK
+   enforces both on `type='receipt'`. `ledger._check_receipt()` runs inside the `BEGIN IMMEDIATE` transaction and
+   refuses a second non-reversed receipt with the same (branch, drug, supplier, invoice no., case-insensitive),
+   naming the existing movement. Suppliers are managed by admin only (`views.admin_suppliers`), never deleted,
+   audit-logged, included in the all-tables dump. Receipts log export: `exports.receipts_log`.
+   Tests: `test_receipt_requires_supplier_and_invoice`, `test_duplicate_invoice_refused_unless_reversed`,
+   `test_suppliers_admin`, `test_receipt_route_and_reports`.
 9. **Branch isolation**: `app.scope_branch()` pins non-admins to their own branch and returns 403 for any other
    branch id in query string or form. Object routes check ownership explicitly (`rx_image`, `stocktake_view`,
    stocktake export; `reverse` passes `allowed_branch` into the ledger). Customer auto-suggest is branch-scoped.
@@ -63,7 +76,7 @@ Flask + openpyxl only, no CDN or build step.
 13. **Backups**: `storage.backup_to` uses the sqlite3 backup API; daily snapshot on the first successful login
     of the day, keep 14 (`storage.daily_snapshot`); admin downloads (DB, uploads zip, Excel dump); last-download
     age banner. Restore is a manual documented procedure (README).
-14. **Audit log**: logins (ok/failed/locked), user/drug/branch/settings changes, imports, exports, backups,
+14. **Audit log**: logins (ok/failed/locked), user/drug/supplier/branch/settings changes, imports, exports, backups,
     reversals, stocktakes, image archive/delete. Append-only by trigger.
 
 ## Known limitations / things worth a second look
@@ -75,4 +88,7 @@ Flask + openpyxl only, no CDN or build step.
 - Login IP throttle trusts `X-Real-IP` (set by PythonAnywhere's front end); the per-username lockout does not depend on it.
 - Drug master rows (not movements) are editable by admin (audited); editing a drug's code/name changes how
   historic rows are labelled in later exports.
+- The duplicate-invoice rule is per drug: the same B-Connect invoice legitimately covers several drugs.
+  It is not enforced by a UNIQUE index (reversed receipts must be re-enterable), only inside the write transaction.
+- Prescription age uses calendar days between `rx_date` and the sale's business date.
 - No self-service password change for staff; the admin sets passwords.

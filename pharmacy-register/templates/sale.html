@@ -27,11 +27,15 @@
       </select></label>
   </div>
   </fieldset>
-  <details {{ 'open' if form.get('doctor_name') or form.get('rx_date') or form.get('address') }}><summary>بيانات الروشتة (اختياري)</summary>
-    <div class="row">
-      <label>اسم الطبيب<input name="doctor_name" value="{{ form.get('doctor_name', '') }}"></label>
-      <label>تاريخ الروشتة<input name="rx_date" type="date" value="{{ form.get('rx_date', '') }}"></label>
-    </div>
+  <fieldset><legend>بيانات الروشتة</legend>
+  <div class="row">
+    <label>اسم الطبيب<input name="doctor_name" required list="doctors" autocomplete="off" value="{{ form.get('doctor_name', '') }}"></label>
+    <label>تاريخ الروشتة<input name="rx_date" type="date" required max="{{ today }}" value="{{ form.get('rx_date', '') }}"></label>
+  </div>
+  <datalist id="doctors">{% for d in doctors %}<option value="{{ d }}">{% endfor %}</datalist>
+  {% if rx_max_age != '0' %}<p class="hint">لا يُصرف على روشتة عمرها أكثر من {{ rx_max_age }} أيام من تاريخ البيع.</p>{% endif %}
+  </fieldset>
+  <details {{ 'open' if form.get('address') or form.get('notes') }}><summary>العنوان وصورة الروشتة (اختياري)</summary>
     <label>العنوان التفصيلي<input name="address" value="{{ form.get('address', '') }}"></label>
     <label>صورة الروشتة<input type="file" name="rx_image" accept="image/*" capture="environment" data-compress></label>
     <input type="hidden" name="rx_data">

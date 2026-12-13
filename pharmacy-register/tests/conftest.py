@@ -34,6 +34,7 @@ def app(tmp_path):
         create_user(con, u, u + " الاسم", "secret123", role, b)
     con.execute("INSERT INTO drugs(id, code, trade_name, strength, unit, min_stock) VALUES"
                 "(1, '101', 'ترامادول', '50mg', 'شريط', 5), (2, '102', 'بريجابالين', '150mg', 'علبة', 2)")
+    con.execute("INSERT INTO suppliers(id, name) VALUES(1, 'المتحدة'), (2, 'ابن سينا')")
     con.close()
     return app
 
@@ -51,9 +52,19 @@ def user(con, username):
 
 def sale_data(drug_id=1, qty=1, **kw):
     d = dict(drug_id=str(drug_id), qty=str(qty), customer_name="أحمد علي", customer_phone=PHONE,
-             national_id=NID, governorate="القاهرة")
+             national_id=NID, governorate="القاهرة", doctor_name="د. سامي", rx_date="2026-12-12")
     d.update(kw)
     return d
+
+
+def receipt_data(drug_id=1, qty=5, supplier_id=1, invoice_no=None, **kw):
+    d = dict(drug_id=str(drug_id), qty=str(qty), supplier_id=str(supplier_id),
+             invoice_no=invoice_no or f"INV-{next(_inv)}")
+    d.update(kw)
+    return d
+
+
+_inv = iter(range(1000, 10**6))
 
 
 def opening(con, branch_id, drug_id, qty):

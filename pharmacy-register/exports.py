@@ -106,9 +106,29 @@ def sales_log(con, user, branch_id, branch_name, date_from, date_to, drug_id=Non
     return save(wb), len(rows)
 
 
+def receipts_log(con, user, branch_id, branch_name, date_from, date_to, drug_id=None, supplier_id=None,
+                 invoice=None):
+    wb = book()
+    cols = [("م", 6), ("التاريخ", 12), ("الوقت", 8), ("الفرع", 14), ("كود الصنف", 11), ("اسم الصنف", 26),
+            ("الكمية", 8), ("المورد", 22), ("رقم فاتورة الشراء (بي كونيكت)", 20), ("رقم التشغيلة", 14),
+            ("تاريخ الصلاحية", 13), ("استلم بواسطة", 18), ("تسجيل متأخر", 11), ("وقت الإدخال الفعلي", 19),
+            ("ملغاة (معكوسة)", 12), ("سبب الإلغاء", 24), ("رقم القيد", 9)]
+    ws = new_sheet(wb, "سجل الوارد", info_block(con, "سجل الوارد", branch_name, date_from, date_to, user), cols)
+    rows = ledger.query_movements(con, branch_id, date_from, date_to, drug_id, "receipt",
+                                  supplier_id=supplier_id, invoice=invoice)
+    for i, m in enumerate(rows, 1):
+        add_row(ws, [i, m["moved_at"][:10], m["moved_at"][11:16], m["branch_name"], m["code"],
+                     f"{m['trade_name']} {m['strength']}".strip(), m["qty"], m["supplier"], m["invoice_no"],
+                     m["batch_no"], m["expiry_date"], m["user_name"], yes(m["is_late"]), m["created_at"],
+                     yes(m["reversed_by"]), m["reversal_reason"], m["id"]])
+    add_row(ws, ["", "", "", "", "", "الإجمالي (غير الملغى)", sum(m["qty"] for m in rows if not m["reversed_by"])])
+    return save(wb), len(rows)
+
+
 def ref_text(m):
     if m["type"] in ("sale", "return"):
-        return f"{m['customer_name'] or ''} {m['customer_phone'] or ''}".strip()
+        doc = f" — الطبيب {m['doctor_name']} روشتة {m['rx_date']}" if m["doctor_name"] else ""
+        return f"{m['customer_name'] or ''} {m['customer_phone'] or ''}".strip() + doc
     if m["type"] == "receipt":
         return f"{m['supplier'] or ''} فاتورة {m['invoice_no'] or '-'} تشغيلة {m['batch_no'] or '-'}"
     return m["notes"]
@@ -187,7 +207,7 @@ def stocktake_report(con, user, branch_id, branch_name, date_from=None, date_to=
 
 def full_dump(con, user):
     wb = book()
-    tables = ["branches", "users", "drugs", "movements", "stocktakes", "stocktake_lines",
+    tables = ["branches", "users", "drugs", "suppliers", "movements", "stocktakes", "stocktake_lines",
               "rx_image_status", "settings", "audit_log"]
     for t in tables:
         cur = con.execute(f"SELECT * FROM {t} ORDER BY 1")

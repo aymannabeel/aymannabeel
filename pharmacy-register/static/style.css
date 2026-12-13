@@ -144,3 +144,4 @@ td.actions { white-space: nowrap; }
 .grid td.num { unicode-bidi: plaintext; }
 .grid.mid td { vertical-align: middle; }
 @media (max-width: 600px) { .hide-sm { display: none; } }
+.grid td.desc { min-width: 190px; }

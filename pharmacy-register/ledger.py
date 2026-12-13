@@ -137,7 +137,7 @@ def _active(con, table, id_, label):
 
 COLS = ("branch_id drug_id type qty moved_at created_at created_by is_late notes reversal_of "
         "linked_id stocktake_id customer_name customer_phone national_id governorate address "
-        "doctor_name rx_date rx_image supplier invoice_no batch_no expiry_date").split()
+        "doctor_name rx_date rx_image supplier_id invoice_no batch_no expiry_date").split()
 
 
 def _insert(con, **f):
@@ -156,8 +156,8 @@ def _need_stock(con, branch_id, drug_id, qty):
         raise LedgerError(f"الكمية المطلوبة ({qty}) أكبر من الرصيد المتاح ({bal})")
 
 
-def validate_fields(mtype, data):
-    """Type-specific fields from a raw form dict -> clean dict."""
+def validate_fields(con, mtype, data, moved_at):
+    """Type-specific fields from a raw form dict -> clean dict. moved_at = business date-time."""
     g = lambda k: (data.get(k) or "").strip()
     out = {}
     if mtype == "sale":
@@ -165,19 +165,24 @@ def validate_fields(mtype, data):
             raise LedgerError("اسم العميل مطلوب")
         if g("governorate") not in GOVERNORATES:
             raise LedgerError("اختر المحافظة")
+        if len(g("doctor_name")) < 2:
+            raise LedgerError("اسم الطبيب مطلوب")
+        rx = parse_date(g("rx_date"), "تاريخ الروشتة")
+        if not rx:
+            raise LedgerError("تاريخ الروشتة مطلوب")
         out.update(customer_name=g("customer_name"),
                    customer_phone=check_phone(g("customer_phone"), bool(data.get("landline"))),
                    national_id=check_national_id(g("national_id")),
-                   governorate=g("governorate"),
-                   address=g("address") or None, doctor_name=g("doctor_name") or None,
-                   rx_date=parse_date(g("rx_date"), "تاريخ الروشتة"))
-        if out["rx_date"] and out["rx_date"] > db.now().date().isoformat():
-            raise LedgerError("تاريخ الروشتة في المستقبل")
+                   governorate=g("governorate"), address=g("address") or None,
+                   doctor_name=g("doctor_name"), rx_date=check_rx_date(con, rx, moved_at))
     elif mtype == "receipt":
-        if not g("supplier"):
-            raise LedgerError("اسم المورد مطلوب")
-        out.update(supplier=g("supplier"), invoice_no=g("invoice_no") or None,
-                   batch_no=g("batch_no") or None,
+        sid = digits(str(data.get("supplier_id") or ""))
+        if not sid.isdigit():
+            raise LedgerError("اختر المورد")
+        invoice = g("invoice_no").translate(_DIGITS)
+        if not invoice:
+            raise LedgerError("رقم فاتورة الشراء (بي كونيكت) مطلوب")
+        out.update(supplier_id=int(sid), invoice_no=invoice, batch_no=g("batch_no") or None,
                    expiry_date=parse_date(g("expiry_date"), "تاريخ الصلاحية"))
     elif mtype == "return":
         if len(g("customer_name")) < 2:
@@ -189,19 +194,48 @@ def validate_fields(mtype, data):
     return out
 
 
+def check_rx_date(con, rx, moved_at):
+    """Prescription date: not in the future, not after the sale, not older than rx_max_age_days."""
+    sale_day = dt.date.fromisoformat(moved_at[:10])
+    d = dt.date.fromisoformat(rx)
+    if d > db.now().date():
+        raise LedgerError("تاريخ الروشتة لا يمكن أن يكون في المستقبل")
+    if d > sale_day:
+        raise LedgerError("تاريخ الروشتة لا يمكن أن يكون بعد تاريخ البيع")
+    max_age = int(db.get_setting(con, "rx_max_age_days") or 0)
+    if max_age and (sale_day - d).days > max_age:
+        raise LedgerError(f"الروشتة قديمة: عمرها {(sale_day - d).days} يوم والحد الأقصى المسموح {max_age} أيام. "
+                          "لا يمكن الصرف عليها")
+    return rx
+
+
+def _check_receipt(con, branch_id, drug_id, f):
+    """Active supplier + no duplicate (branch, drug, supplier, invoice) unless the earlier one was reversed."""
+    _active(con, "suppliers", f["supplier_id"], "المورد")
+    dup = con.execute("""SELECT m.id FROM movements m LEFT JOIN movements r ON r.reversal_of = m.id
+                         WHERE m.type='receipt' AND m.branch_id=? AND m.drug_id=? AND m.supplier_id=?
+                         AND m.invoice_no = ? COLLATE NOCASE AND r.id IS NULL""",
+                      (branch_id, drug_id, f["supplier_id"], f["invoice_no"])).fetchone()
+    if dup:
+        raise LedgerError(f"هذا الصنف مسجل وارد بالفعل من نفس المورد بنفس رقم الفاتورة "
+                          f"{f['invoice_no']} (حركة رقم {dup['id']}). إن كان خطأ اعكس الحركة القديمة أولاً")
+
+
 def post(con, user, branch_id, mtype, data, nonce=None, rx_image=None):
     """Record a single-branch movement (sale, receipt, return, disposal, opening).
     Returns (movement_id, new_balance)."""
     if mtype not in SIGN or mtype.startswith("transfer"):
         raise LedgerError("نوع حركة غير صحيح")
     qty = parse_qty(data.get("qty"))
-    fields = validate_fields(mtype, data)
     moved_at, is_late = business_time(con, user["role"], data.get("moved_at"), mtype in LATE_ALLOWED)
+    fields = validate_fields(con, mtype, data, moved_at)
     drug_id = int(digits(str(data.get("drug_id") or "0")) or 0)
     with db.immediate(con):
         _claim_nonce(con, nonce)
         _active(con, "branches", branch_id, "الفرع")
         _active(con, "drugs", drug_id, "الصنف")
+        if mtype == "receipt":
+            _check_receipt(con, branch_id, drug_id, fields)
         if SIGN[mtype] < 0:
             _need_stock(con, branch_id, drug_id, qty)
         mid = _insert(con, branch_id=branch_id, drug_id=drug_id, type=mtype, qty=SIGN[mtype] * qty,
@@ -314,7 +348,8 @@ def stocktake(con, user, branch_id, lines, notes="", nonce=None):
 MOVEMENT_SELECT = """
 SELECT m.*, d.code, d.trade_name, d.strength, d.unit, b.name AS branch_name,
        u.full_name AS user_name, r.id AS reversed_by, r.notes AS reversal_reason,
-       o.type AS orig_type, s.archived_at AS rx_archived_at, s.deleted_at AS rx_deleted_at
+       o.type AS orig_type, s.archived_at AS rx_archived_at, s.deleted_at AS rx_deleted_at,
+       sp.name AS supplier
 FROM movements m
 JOIN drugs d ON d.id = m.drug_id
 JOIN branches b ON b.id = m.branch_id
@@ -322,11 +357,12 @@ JOIN users u ON u.id = m.created_by
 LEFT JOIN movements r ON r.reversal_of = m.id
 LEFT JOIN movements o ON o.id = m.reversal_of
 LEFT JOIN rx_image_status s ON s.movement_id = m.id
+LEFT JOIN suppliers sp ON sp.id = m.supplier_id
 """
 
 
 def query_movements(con, branch_id=None, date_from=None, date_to=None, drug_id=None, mtype=None,
-                    q=None, limit=None, today_activity=None):
+                    q=None, limit=None, today_activity=None, supplier_id=None, invoice=None):
     sql, args = MOVEMENT_SELECT + " WHERE 1=1", []
     if branch_id is not None:
         sql += " AND m.branch_id = ?"; args.append(branch_id)
@@ -341,6 +377,10 @@ def query_movements(con, branch_id=None, date_from=None, date_to=None, drug_id=N
         sql += " AND m.drug_id = ?"; args.append(drug_id)
     if mtype:
         sql += " AND m.type = ?"; args.append(mtype)
+    if supplier_id:
+        sql += " AND m.supplier_id = ?"; args.append(supplier_id)
+    if invoice:
+        sql += " AND m.invoice_no LIKE ?"; args.append(f"%{invoice.strip().translate(_DIGITS)}%")
     if q:
         sql += " AND (m.customer_name LIKE ? OR m.customer_phone LIKE ? OR m.national_id LIKE ?)"
         args += [f"%{q}%", f"%{digits(q)}%", f"%{digits(q)}%"]
