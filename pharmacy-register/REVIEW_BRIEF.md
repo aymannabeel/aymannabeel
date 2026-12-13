@@ -74,8 +74,20 @@ Flask + openpyxl only, no CDN or build step.
    `test_suppliers_admin`, `test_receipt_route_and_reports`.
 9. **Branch isolation**: `app.scope_branch()` pins non-admins to their own branch and returns 403 for any other
    branch id in query string or form. Object routes check ownership explicitly (`rx_image`, `stocktake_view`,
-   stocktake export; `reverse` passes `allowed_branch` into the ledger). Customer auto-suggest is branch-scoped.
+   stocktake export; `reverse` passes `allowed_branch` into the ledger).
    Test: `test_branch_isolation`, `test_rx_image_upload_and_isolation`, `test_stocktake_and_transfer_routes`.
+   **Deliberate exception — customer identity (owner-approved):** `/api/customer` (`views.api_customer` /
+   `views.customer_identity`) looks a customer up across ALL branches, but returns only
+   `CUSTOMER_KEYS` = name, phone, national ID, governorate, address from the most recent non-reversed sale.
+   No branch, date, drug, quantity, doctor or purchase count, and nothing that tells which branch it came from.
+   Exact match only on a complete value (phone 10–11 digits, national ID 14 digits), so it cannot browse or
+   enumerate. Limited to `LOOKUP_LIMIT` = 30 lookups per user per minute (in-process window; 429 otherwise).
+   Hits on another branch's customer are audit-logged (`customer_lookup_other_branch`: user, their branch, key
+   type, last 4 digits and a keyed 8-hex hash, never the full value). The sale page ships no customer list; the
+   client never overwrites a field the seller typed and shows «هذا الرقم القومي مسجل باسم آخر» when the phone and
+   national ID belong to different people. Doctor suggestions stay per-branch. Cross-branch purchase history is
+   visible only to the admin in Reports ("all branches").
+   Tests: `tests/test_customer.py` (incl. `test_no_other_branch_history_for_staff`).
 10. **Prescription images**: client compresses (canvas, ≤1400 px, JPEG ≈0.6) and sends a data URL; server
     (`storage.read_upload`) accepts only JPEG/PNG by magic bytes, ≤400 KB, random file name in non-static
     `uploads/`, written before the sale transaction and removed if the sale fails; `rx_image` is set at insert

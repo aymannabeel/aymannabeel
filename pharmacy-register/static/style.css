@@ -366,3 +366,6 @@ td.uactions .btn { margin: 2px 0; }
   .cards-sm .grid td input.reason { flex: 1; min-width: 0; }
   .cards-sm .grid td.diff:empty { display: none; }
 }
+.suggest.warn { background: var(--amber-bg); border-color: var(--amber-line); color: var(--amber); }
+.suggest .sg-title { flex-basis: 100%; }
+.suggest .sg-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; flex-basis: 100%; justify-content: space-between; }

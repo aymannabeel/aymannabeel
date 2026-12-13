@@ -282,36 +282,70 @@
     s.addEventListener('change', function () { try { localStorage.setItem(key, s.value); } catch (e) {} });
   });
 
-  /* ---- customer lookup by phone or national ID ---- */
+  /* ---- customer lookup by phone or national ID ----
+     Server returns identity fields only (any branch), exact match on a complete value.
+     A field the seller typed is never overwritten unless they tap «استخدام». */
   var sale = document.querySelector('form[data-sale]');
   if (sale) {
-    var box = sale.querySelector('.suggest');
+    var box = sale.querySelector('.suggest'), res = { phone: null, nid: null };
     var f = function (n) { return sale.querySelector('[name=' + n + ']'); };
+    var KEYS = ['customer_name', 'customer_phone', 'national_id', 'governorate', 'address'];
+    ['customer_name', 'governorate', 'address'].forEach(function (n) {
+      var i = f(n); if (i) ['input', 'change'].forEach(function (ev) { i.addEventListener(ev, function () { i.dataset.touched = '1'; }); });
+    });
     var fill = function (j, force) {
-      [['customer_name', j.customer_name], ['customer_phone', j.customer_phone],
-       ['national_id', j.national_id], ['governorate', j.governorate]].forEach(function (kv) {
-        var i = f(kv[0]);
-        if (kv[1] && (force || !i.value)) i.value = kv[1];
+      KEYS.forEach(function (k) {
+        var i = f(k); if (!i || !j[k]) return;
+        var free = !i.value || (i.tagName === 'SELECT' && !i.dataset.touched);
+        if (force || free) i.value = j[k];
       });
     };
+    var dg = function (n) { return ascii(f(n).value).replace(/\D/g, ''); };
+    var line = function (j) { return [j.customer_name, j.customer_phone, j.national_id, j.governorate].filter(Boolean).join(' · '); };
+    var useBtn = function (j, label) {
+      var b = el('button', 'btn small', label || 'استخدام'); b.type = 'button';
+      b.addEventListener('click', function () { fill(j, true); box.hidden = true; });
+      return b;
+    };
+    var render = function () {
+      var p = res.phone, n = res.nid;
+      box.innerHTML = ''; box.classList.remove('warn');
+      if (p && n && p.national_id !== n.national_id) {
+        box.classList.add('warn');
+        box.appendChild(el('b', 'sg-title', 'هذا الرقم القومي مسجل باسم آخر'));
+        [[p, 'المسجل بهذا الموبايل: '], [n, 'المسجل بهذا الرقم القومي: ']].forEach(function (x) {
+          var row = el('div', 'sg-row'); row.appendChild(el('span', '', x[1] + line(x[0]))); row.appendChild(useBtn(x[0])); box.appendChild(row);
+        });
+        box.hidden = false; return;
+      }
+      var j = p || n;
+      if (!j) { box.hidden = true; return; }
+      var typedPhone = dg('customer_phone'), typedNid = dg('national_id'), name = f('customer_name').value.trim();
+      var clash = (typedNid && j.national_id && typedNid !== j.national_id) ||
+                  (typedPhone && j.customer_phone && typedPhone !== j.customer_phone);
+      if (clash) {
+        box.classList.add('warn');
+        box.appendChild(el('span', '', 'بيانات عميل سابق تختلف عما كتبته: ' + line(j)));
+        box.appendChild(useBtn(j));
+      } else {
+        var nameEmpty = !name;
+        fill(j, false);
+        box.appendChild(el('span', '', (nameEmpty ? 'تم ملء بيانات عميل سابق: ' : 'عميل سابق بهذا الرقم: ') + line(j)));
+        if (!nameEmpty && name !== j.customer_name) box.appendChild(useBtn(j));
+      }
+      box.hidden = false;
+    };
     sale.querySelectorAll('[data-lookup]').forEach(function (inp) {
+      var kind = inp.dataset.lookup, last = '';
       inp.addEventListener('input', function () {
-        var v = ascii(inp.value).replace(/\D/g, ''), kind = inp.dataset.lookup;
-        if ((kind === 'phone' && v.length !== 11) || (kind === 'nid' && v.length !== 14)) return;
+        var v = ascii(inp.value).replace(/\D/g, '');
+        var complete = kind === 'phone' ? (/^01/.test(v) ? v.length === 11 : v.length === 10) : v.length === 14;
+        if (!complete) { if (res[kind]) { res[kind] = null; render(); } last = ''; return; }
+        if (v === last) return;
+        last = v;
         getJSON('/api/customer?' + kind + '=' + v + '&branch=' + sale.dataset.branch, function (j) {
-          if (!j.found) { box.hidden = true; return; }
-          var nameEmpty = !f('customer_name').value;
-          fill(j, false);
-          box.innerHTML = '';
-          box.appendChild(el('span', '', (nameEmpty ? 'تم ملء بيانات عميل سابق: ' : 'عميل سابق بهذا الرقم: ') +
-            j.customer_name + ' · ' + (j.customer_phone || '') + ' · ' + (j.governorate || '')));
-          if (!nameEmpty && f('customer_name').value !== j.customer_name) {
-            var b = el('button', 'btn small', 'استخدام');
-            b.type = 'button';
-            b.addEventListener('click', function () { fill(j, true); box.hidden = true; });
-            box.appendChild(b);
-          }
-          box.hidden = false;
+          if (ascii(inp.value).replace(/\D/g, '') !== v) return;  // typed on meanwhile
+          res[kind] = j.found ? j : null; render();
         });
       });
     });

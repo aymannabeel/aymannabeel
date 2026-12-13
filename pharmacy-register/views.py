@@ -1,9 +1,15 @@
 """All HTTP routes. Every query that touches stock/movements goes through scope_branch()."""
+import collections
 import datetime as dt
+import hashlib
+import hmac
 import io
 import os
+import re
 import sqlite3
 import tempfile
+import threading
+import time
 import urllib.parse
 
 from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template,
@@ -230,18 +236,65 @@ def api_barcode():
                    expiry=hit["scan"]["expiry"], batch=hit["scan"]["batch"])
 
 
+# ---------- customer identity lookup (deliberate, narrow exception to branch isolation) ----------
+# Returns ONLY these identity fields, from the most recent non-reversed sale in ANY branch.
+# Never: branch, dates, drugs, quantities, doctor, purchase counts. Exact match only (no prefix search).
+CUSTOMER_KEYS = ("customer_name", "customer_phone", "national_id", "governorate", "address")
+LOOKUP_LIMIT, LOOKUP_WINDOW_S = 30, 60      # per user
+_lookups, _lookups_lock = {}, threading.Lock()
+
+
+def _lookup_allowed(user_id):
+    """In-process sliding window (one web worker on the host). False = over the limit."""
+    now = time.monotonic()
+    with _lookups_lock:
+        q = _lookups.setdefault(user_id, collections.deque())
+        while q and now - q[0] > LOOKUP_WINDOW_S:
+            q.popleft()
+        if len(q) >= LOOKUP_LIMIT:
+            return False
+        q.append(now)
+        return True
+
+
+def customer_identity(con, phone=None, nid=None):
+    """(identity dict, source branch_id) or (None, None). phone: 10-11 digits, nid: 14 digits, exact."""
+    if nid is not None:
+        col, val = "national_id", nid
+        if not re.fullmatch(r"\d{14}", val):
+            return None, None
+    else:
+        col, val = "customer_phone", phone or ""
+        if not re.fullmatch(r"\d{10,11}", val):
+            return None, None
+    r = con.execute(f"""SELECT m.branch_id, {", ".join("m." + k for k in CUSTOMER_KEYS)} FROM movements m
+                        WHERE m.type='sale' AND m.{col}=?
+                          AND NOT EXISTS (SELECT 1 FROM movements r WHERE r.reversal_of=m.id)
+                        ORDER BY m.id DESC LIMIT 1""", (val,)).fetchone()
+    if not r:
+        return None, None
+    return {k: r[k] or "" for k in CUSTOMER_KEYS}, r["branch_id"]
+
+
 @bp.route("/api/customer")
 @login_required(*STAFF)
 def api_customer():
     branch_id = scope_branch(request.args.get("branch"))
+    if not _lookup_allowed(g.user["id"]):
+        return jsonify(found=False, limited=True), 429
+    has_nid = request.args.get("nid") is not None
     phone, nid = ledger.digits(request.args.get("phone")), ledger.digits(request.args.get("nid"))
-    col, val = ("national_id", nid) if nid else ("customer_phone", phone)
-    if len(val) < 8:
+    con = get_db()
+    ident, src = customer_identity(con, nid=nid) if has_nid else customer_identity(con, phone=phone)
+    if not ident:
         return jsonify(found=False)
-    r = get_db().execute(f"""SELECT customer_name, customer_phone, national_id, governorate FROM movements
-                             WHERE branch_id=? AND type='sale' AND {col}=? ORDER BY id DESC LIMIT 1""",
-                         (branch_id, val)).fetchone()
-    return jsonify(found=bool(r), **(dict(r) if r else {}))
+    if src != branch_id:
+        val = nid if has_nid else phone
+        # Keyed hash: lets an admin match repeated lookups of one value without storing the value itself.
+        h = hmac.new(str(current_app.secret_key).encode(), val.encode(), hashlib.sha256).hexdigest()[:8]
+        audit("customer_lookup_other_branch",
+              f"{'رقم قومي' if has_nid else 'موبايل'} …{val[-4:]} #{h} من فرع {branch_id}")
+    return jsonify(found=True, **ident)
 
 
 @bp.route("/rx/<int:mid>")

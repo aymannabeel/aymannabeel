@@ -19,6 +19,12 @@ def fixed_clock(monkeypatch):
     monkeypatch.setattr(db, "now", lambda: FIXED_NOW)
 
 
+@pytest.fixture(autouse=True)
+def fresh_lookup_limits():
+    import views
+    views._lookups.clear()
+
+
 @pytest.fixture
 def app(tmp_path):
     app = create_app({

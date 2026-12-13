@@ -81,7 +81,10 @@ def test_branch_isolation(app, login, con):
         assert "فرع ب" not in page.split("<main>")[1]
         # API without branch param uses own branch
         assert c.get("/api/balance?drug_id=1").json == {"balance": 10, "text": "10 علبة"}
-        assert c.get("/api/customer?phone=" + PHONE).json["found"] is False
+        # Deliberate exception: identity fields of a customer from another branch, nothing else.
+        j = c.get("/api/customer?phone=" + PHONE).json
+        assert set(j) == {"found", "customer_name", "customer_phone", "national_id", "governorate", "address"}
+        assert j["customer_name"] == "عميل ب"
     p = login("pharmA")
     assert "عميل ب" not in p.get("/reports?from=2026-01-01").data.decode()
     assert p.get("/reports?branch=2").status_code == 403
