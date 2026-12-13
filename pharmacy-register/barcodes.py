@@ -164,7 +164,7 @@ def _describe(r):
     return f"الصنف {r['trade_name']} (كود {r['dcode']}) كـ{KINDS[r['kind']]}{where}"
 
 
-def add_code(con, user, drug_id, kind, raw, branch_id=None, audit_ip=None, quiet_if_same=False):
+def add_code(con, user, drug_id, kind, raw, branch_id=None, audit_ip=None, quiet_if_same=False, note=""):
     """Insert one code. Returns the stored code, or None if this drug already has it and quiet_if_same."""
     code = canonical(kind, raw)
     if kind == "intl":
@@ -182,18 +182,18 @@ def add_code(con, user, drug_id, kind, raw, branch_id=None, audit_ip=None, quiet
     con.execute("""INSERT INTO drug_barcodes(drug_id, branch_id, code, kind, created_at, created_by)
                    VALUES(?,?,?,?,?,?)""", (drug_id, branch_id, code, kind, db.now_s(), user["id"] if user else None))
     bname = con.execute("SELECT name FROM branches WHERE id=?", (branch_id,)).fetchone() if branch_id else None
-    db.audit(con, user, "barcode_add", f"صنف #{drug_id} {KINDS[kind]} {code}" + (f" فرع {bname[0]}" if bname else ""),
-             audit_ip)
+    db.audit(con, user, "barcode_add", f"صنف #{drug_id} {KINDS[kind]} {code}" + (f" فرع {bname[0]}" if bname else "")
+             + note, audit_ip)
     return code
 
 
-def remove_code(con, user, barcode_id, audit_ip=None):
+def remove_code(con, user, barcode_id, audit_ip=None, note=""):
     row = con.execute("SELECT * FROM drug_barcodes WHERE id=?", (barcode_id,)).fetchone()
     if not row:
         raise LedgerError("الكود غير موجود")
     con.execute("DELETE FROM drug_barcodes WHERE id=?", (barcode_id,))
     db.audit(con, user, "barcode_remove", f"صنف #{row['drug_id']} {KINDS[row['kind']]} {row['code']}"
-             + (f" فرع #{row['branch_id']}" if row["branch_id"] else ""), audit_ip)
+             + (f" فرع #{row['branch_id']}" if row["branch_id"] else "") + note, audit_ip)
     return row
 
 

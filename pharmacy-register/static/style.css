@@ -369,3 +369,6 @@ td.uactions .btn { margin: 2px 0; }
 .suggest.warn { background: var(--amber-bg); border-color: var(--amber-line); color: var(--amber); }
 .suggest .sg-title { flex-basis: 100%; }
 .suggest .sg-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; flex-basis: 100%; justify-content: space-between; }
+.list-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 18px 0 8px; }
+.list-head h2 { margin: 0; }
+label.confirm-dup { background: var(--amber-bg); border: 1px solid var(--amber-line); border-radius: 10px; padding: 8px 10px; color: var(--amber); font-weight: 700; }

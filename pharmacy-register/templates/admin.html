@@ -1,34 +1,52 @@
 {% extends 'base.html' %}
 {% block title %}الإدارة{% endblock %}
 {% block content %}
-<h1>الإدارة</h1>
+{% set is_admin = g.user.role == 'admin' %}
+<h1>{{ 'الإدارة' if is_admin else 'الأصناف والموردون' }}</h1>
 <div class="tabs">
-  {% for ep, label in [('main.admin_drugs', 'الأصناف'), ('main.admin_suppliers', 'الموردون'), ('main.admin_users', 'المستخدمون'), ('main.admin_branches', 'الفروع'), ('main.admin_settings', 'الإعدادات'), ('main.admin_backup', 'النسخ الاحتياطي والمساحة'), ('main.admin_audit', 'سجل المراجعة')] %}
+  {% set tabs = [('main.admin_drugs', 'الأصناف'), ('main.admin_suppliers', 'الموردون'), ('main.admin_users', 'المستخدمون'), ('main.admin_branches', 'الفروع'), ('main.admin_settings', 'الإعدادات'), ('main.admin_backup', 'النسخ الاحتياطي والمساحة'), ('main.admin_audit', 'سجل المراجعة')] %}
+  {% for ep, label in (tabs if is_admin else tabs[:2]) %}
   <a href="{{ url_for(ep) }}" class="{{ 'on' if request.endpoint == ep }}">{{ label }}</a>{% endfor %}
 </div>
 
 {% if section == 'drugs' %}
+{% set ef = edit if can_edit else none %}{% set src = ef or draft %}
+{% if dups %}<div class="flash warn" role="alert">يوجد صنف مفعّل بنفس الاسم التجاري والتركيز:
+  {% for d in dups %}<b>{{ d.trade_name }} {{ d.strength }}</b> (كود {{ d.code }}{% if d.sub_per_main > 1 %} · {{ d.main_unit }} = {{ d.sub_per_main }} {{ d.sub_unit }}{% endif %}){{ '، ' if not loop.last }}{% endfor %}.
+  إضافة صنف مكرر تقسم تاريخ الرصيد بين صنفين. إذا كان صنفًا مختلفًا فعلًا (عبوة أو شركة مختلفة) فعّل خانة التأكيد ثم احفظ.</div>{% endif %}
 <div class="grid2">
-<form method="post" class="card form">
-  {{ csrf_field() }}<h2>{{ 'تعديل صنف' if edit else 'إضافة صنف' }}</h2>
-  {% if edit %}<input type="hidden" name="id" value="{{ edit.id }}">{% endif %}
-  <div class="row"><label>الكود<input name="code" required value="{{ edit.code if edit else '' }}"></label>
-  <label>الاسم التجاري<input name="trade_name" required value="{{ edit.trade_name if edit else '' }}"></label></div>
-  <div class="row"><label>المادة الفعالة<input name="ingredient" value="{{ edit.ingredient if edit else '' }}"></label>
-  <label>التركيز<input name="strength" value="{{ edit.strength if edit else '' }}"></label></div>
+{% if edit and not ef %}
+<div class="card form">
+  <h2>{{ edit.trade_name }} <small>{{ edit.strength }} · كود {{ edit.code }}</small></h2>
+  <p>{% if edit.sub_per_main > 1 %}{{ edit.main_unit }} = {{ edit.sub_per_main }} {{ edit.sub_unit }} × {{ edit.tabs_per_sub }} قرص{% else %}{{ edit.main_unit }}{% endif %} · حد الطلب {{ edit.min_stock }}{% if not edit.active %} · موقوف{% endif %}</p>
+  <p class="hint">بيانات الصنف يعدّلها المدير. يمكنك إضافة الباركود الدولي وكود بي كونيكت لفرعك بالأسفل.</p>
+  <a class="btn" href="{{ url_for('main.admin_drugs') }}">إضافة صنف جديد</a>
+</div>
+{% else %}
+<form method="post" class="card form" action="{{ url_for('main.admin_drugs') }}">
+  {{ csrf_field() }}<h2>{{ 'تعديل صنف' if ef else 'إضافة صنف' }}</h2>
+  {% if ef %}<input type="hidden" name="id" value="{{ ef.id }}">{% if not is_admin %}<p class="hint">يمكنك تعديل صنف أضفته بنفسك ما دام لم تُسجَّل عليه أي حركة.</p>{% endif %}{% endif %}
+  <div class="row"><label>الكود<input name="code" required value="{{ src.code if src else '' }}"></label>
+  <label>الاسم التجاري<input name="trade_name" required value="{{ src.trade_name if src else '' }}"></label></div>
+  <div class="row"><label>المادة الفعالة<input name="ingredient" value="{{ src.ingredient if src else '' }}"></label>
+  <label>التركيز<input name="strength" value="{{ src.strength if src else '' }}"></label></div>
   <fieldset><legend>العبوة</legend>
-  <div class="row"><label>الوحدة الكبرى<input name="main_unit" list="units" value="{{ edit.main_unit if edit else 'علبة' }}"></label>
-  <label>الوحدة الصغرى<input name="sub_unit" list="units" value="{{ edit.sub_unit if edit else 'شريط' }}"></label></div>
-  <div class="row"><label>كم وحدة صغرى في الكبرى (1 = لا توجد وحدة صغرى)<input name="sub_per_main" inputmode="numeric" required value="{{ edit.sub_per_main if edit else 1 }}" {{ 'readonly' if edit and edit_locked }}></label>
-  <label>كم قرص في الوحدة الصغرى (للعلم فقط)<input name="tabs_per_sub" inputmode="numeric" required value="{{ edit.tabs_per_sub if edit else 1 }}"></label></div>
-  {% if edit and edit_locked %}<p class="hint">عدد الوحدات الصغرى في الكبرى مقفول لأن الصنف له حركات. لتغييره: أوقف الصنف وأنشئ صنفًا جديدًا بكود جديد.</p>{% endif %}
+  <div class="row"><label>الوحدة الكبرى<input name="main_unit" list="units" value="{{ src.main_unit if src else 'علبة' }}"></label>
+  <label>الوحدة الصغرى<input name="sub_unit" list="units" value="{{ src.sub_unit if src else 'شريط' }}"></label></div>
+  <div class="row"><label>كم وحدة صغرى في الكبرى (1 = لا توجد وحدة صغرى)<input name="sub_per_main" inputmode="numeric" required value="{{ src.sub_per_main if src else 1 }}" {{ 'readonly' if ef and edit_locked }}></label>
+  <label>كم قرص في الوحدة الصغرى (للعلم فقط)<input name="tabs_per_sub" inputmode="numeric" required value="{{ src.tabs_per_sub if src else 1 }}"></label></div>
+  {% if ef and edit_locked %}<p class="hint">عدد الوحدات الصغرى في الكبرى مقفول لأن الصنف له حركات. لتغييره: أوقف الصنف وأنشئ صنفًا جديدًا بكود جديد.</p>{% endif %}
   </fieldset>
-  <div class="row"><label>الجدول / التصنيف<input name="schedule" value="{{ edit.schedule if edit else '' }}"></label>
-  <label>حد الطلب (بالوحدة الكبرى)<input name="min_stock" inputmode="numeric" value="{{ edit.min_stock if edit else 0 }}"></label></div>
+  <div class="row"><label>الجدول / التصنيف<input name="schedule" value="{{ src.schedule if src else '' }}"></label>
+  <label>حد الطلب (بالوحدة الكبرى)<input name="min_stock" inputmode="numeric" value="{{ src.min_stock if src else 0 }}"></label></div>
   <datalist id="units"><option>علبة</option><option>شريط</option><option>أمبول</option><option>زجاجة</option><option>فيال</option><option>كيس</option></datalist>
-  {% if edit %}<label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if edit.active }}> مفعّل (إلغاء التفعيل يخفيه من البيع ولا يحذفه)</label>{% endif %}
-  <button class="btn primary">حفظ</button> {% if edit %}<a href="{{ url_for('main.admin_drugs') }}">إلغاء</a>{% endif %}
+  {% if ef and is_admin %}<label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if ef.active }}> مفعّل (إلغاء التفعيل يخفيه من البيع ولا يحذفه)</label>{% endif %}
+  {% if dups %}<label class="check confirm-dup"><input type="checkbox" name="confirm_dup" value="1" required> نعم، هذا صنف مختلف — أضفه كصنف منفصل</label>{% endif %}
+  {% if not ef %}<p class="hint">الصنف الجديد رصيده صفر في كل الفروع حتى يُسجَّل له وارد.</p>{% endif %}
+  <button class="btn primary">حفظ</button> {% if ef or draft %}<a href="{{ url_for('main.admin_drugs') }}">إلغاء</a>{% endif %}
 </form>
+{% endif %}
+{% if is_admin %}
 <form method="post" action="{{ url_for('main.admin_drug_import') }}" enctype="multipart/form-data" class="card form" data-once>
   {{ csrf_field() }}<h2>استيراد من Excel</h2>
   <p class="hint">نزّل القالب، املأه، ثم ارفعه. الرصيد الافتتاحي في عمودين لكل فرع: وحدات كبرى ووحدات صغرى. الباركود الدولي وكود بي كونيكت لكل فرع اختياريان، ويمكن كتابة أكثر من كود في الخانة مفصولة بفاصلة أو سطر جديد. الأصناف الموجودة (نفس الكود) يتم تحديث بياناتها. الرصيد الافتتاحي يُسجَّل فقط لصنف ليس له أي حركة في ذلك الفرع.</p>
@@ -36,11 +54,12 @@
   <label>ملف .xlsx<input type="file" name="file" accept=".xlsx" required></label>
   <button class="btn primary">استيراد</button>
 </form>
+{% endif %}
 </div>
 {% if edit %}
-{% macro code_list(rows) %}
+{% macro code_list(rows, removable=True) %}
   <ul class="codes">{% for c in rows %}<li><bdi dir="ltr" class="code">{{ c.code }}</bdi>
-    <form method="post" action="{{ url_for('main.admin_barcode_delete', barcode_id=c.id) }}" class="inline" data-confirm="حذف الكود {{ c.code }}؟">{{ csrf_field() }}<button class="link danger-link">حذف</button></form></li>
+    {% if removable %}<form method="post" action="{{ url_for('main.admin_barcode_delete', barcode_id=c.id) }}" class="inline" data-confirm="حذف الكود {{ c.code }}؟">{{ csrf_field() }}<button class="link danger-link">حذف</button></form>{% endif %}</li>
   {% else %}<li class="muted">لا يوجد</li>{% endfor %}</ul>
 {% endmacro %}
 <section class="card barcodes" id="barcodes">
@@ -48,13 +67,13 @@
   <p class="hint">امسح الباركود بالقارئ داخل الخانة (القارئ يضغط Enter تلقائيًا) أو اكتبه ثم اضغط إضافة. الصنف يمكن أن يكون له أكثر من باركود دولي، أو كود بي كونيكت فقط بدون باركود دولي.</p>
   <div class="bc-group">
     <h3>{{ BC_KINDS['intl'] }} <small>(واحد لكل الفروع)</small></h3>
-    {{ code_list(edit_codes|selectattr('kind', 'equalto', 'intl')) }}
+    {{ code_list(edit_codes|selectattr('kind', 'equalto', 'intl'), is_admin) }}
     <form method="post" action="{{ url_for('main.admin_barcode_add', drug_id=edit.id) }}" class="add-code">
       {{ csrf_field() }}<input type="hidden" name="kind" value="intl">
       <input name="code" required autocomplete="off" inputmode="numeric" dir="ltr" placeholder="امسح أو اكتب الباركود الدولي" aria-label="{{ BC_KINDS['intl'] }}">
       <button class="btn">إضافة</button></form>
   </div>
-  {% for b in branches %}
+  {% for b in code_branches %}
   <div class="bc-group">
     <h3>{{ BC_KINDS['bconnect'] }} — {{ b.name }}{% if not b.active %} <small>(فرع موقوف)</small>{% endif %}</h3>
     {{ code_list(edit_codes|selectattr('kind', 'equalto', 'bconnect')|selectattr('branch_id', 'equalto', b.id)) }}
@@ -67,18 +86,20 @@
   <p class="hint">كود بي كونيكت خاص بكل فرع: نفس الرقم قد يعني صنفًا آخر في فرع آخر. لا يُقبل كود مسجل كباركود دولي لأي صنف والعكس.</p>
 </section>
 {% endif %}
+<div class="list-head"><h2>{{ 'الأصناف المضافة في آخر 30 يوم' if recent else 'كل الأصناف' }} <small>({{ drugs|length }})</small></h2>
+{% if is_admin %}<a class="btn small" href="{{ url_for('main.admin_drugs', recent=None if recent else 1) }}">{{ 'عرض كل الأصناف' if recent else 'أضيفت حديثًا (آخر 30 يوم)' }}</a>{% endif %}</div>
 <div class="table-wrap"><table class="grid">
 <thead><tr><th>الكود</th><th>الاسم</th><th>المادة الفعالة</th><th>التركيز</th><th>العبوة</th><th>الباركود</th><th>الجدول</th><th class="num">حد الطلب</th><th>الحالة</th><th></th></tr></thead>
-<tbody>{% for d in drugs %}{% set cs = codes.get(d.id, {}) %}<tr class="{{ 'inactive' if not d.active }}"><td>{{ d.code }}</td><td>{{ d.trade_name }}</td><td>{{ d.ingredient }}</td><td>{{ d.strength }}</td><td>{% if d.sub_per_main > 1 %}{{ d.main_unit }} = {{ d.sub_per_main }} {{ d.sub_unit }} × {{ d.tabs_per_sub }} قرص{% else %}{{ d.main_unit }}{% endif %}</td>
-<td class="codes-cell">{% for c in cs.get('intl', []) %}<bdi dir="ltr">{{ c }}</bdi><br>{% endfor %}{% for b in branches %}{% for c in cs.get('bc_by_branch', {}).get(b.id, []) %}<small>بي كونيكت {{ b.name }}: <bdi dir="ltr">{{ c }}</bdi></small><br>{% endfor %}{% endfor %}</td>
-<td>{{ d.schedule }}</td><td class="num">{{ d.min_stock }}</td><td>{{ 'مفعّل' if d.active else 'موقوف' }}</td><td><a href="{{ url_for('main.admin_drugs', edit=d.id) }}#barcodes">تعديل</a></td></tr>{% endfor %}</tbody>
+<tbody>{% for d in drugs %}{% set cs = codes.get(d.id, {}) %}<tr class="{{ 'inactive' if not d.active }}"><td>{{ d.code }}</td><td>{{ d.trade_name }}{% if is_admin and d.added_by %}<br><small class="muted">أضافه: {{ d.added_by }} — {{ d.added_branch or 'كل الفروع' }} · <bdi dir="ltr">{{ d.added_at[:10] }}</bdi></small>{% endif %}</td><td>{{ d.ingredient }}</td><td>{{ d.strength }}</td><td>{% if d.sub_per_main > 1 %}{{ d.main_unit }} = {{ d.sub_per_main }} {{ d.sub_unit }} × {{ d.tabs_per_sub }} قرص{% else %}{{ d.main_unit }}{% endif %}</td>
+<td class="codes-cell">{% for c in cs.get('intl', []) %}<bdi dir="ltr">{{ c }}</bdi><br>{% endfor %}{% if is_admin %}{% for b in branches %}{% for c in cs.get('bc_by_branch', {}).get(b.id, []) %}<small>بي كونيكت {{ b.name }}: <bdi dir="ltr">{{ c }}</bdi></small><br>{% endfor %}{% endfor %}{% else %}{% for c in cs.get('bconnect', []) %}<small>بي كونيكت فرعك: <bdi dir="ltr">{{ c }}</bdi></small><br>{% endfor %}{% endif %}</td>
+<td>{{ d.schedule }}</td><td class="num">{{ d.min_stock }}</td><td>{{ 'مفعّل' if d.active else 'موقوف' }}</td><td><a href="{{ url_for('main.admin_drugs', edit=d.id) }}#barcodes">{{ 'تعديل' if is_admin or d.id in editable else 'الأكواد' }}</a></td></tr>{% else %}<tr><td colspan="10" class="empty">لا توجد أصناف</td></tr>{% endfor %}</tbody>
 </table></div>
 
 {% elif section == 'users' %}
 <ul class="role-legend card">
   <li><b>بائع</b>بيع ووارد في فرعه فقط، عرض أرصدة فرعه، تسجيل متأخر حتى 24 ساعة (قابلة للتغيير)</li>
-  <li><b>صيدلي</b>ما سبق + مرتجع، إعدام، تحويل لفرع آخر، الجرد، التقارير والتصدير، عكس القيود، تسجيل متأخر بلا حد — لفرعه فقط</li>
-  <li><b>مدير</b>كل الفروع + الأصناف والمستخدمين والفروع والإعدادات والنسخ الاحتياطي وسجل المراجعة</li>
+  <li><b>صيدلي</b>ما سبق + مرتجع، إعدام، تحويل لفرع آخر، الجرد، التقارير والتصدير، عكس القيود، تسجيل متأخر بلا حد — لفرعه فقط؛ وإضافة أصناف وموردين جدد وباركود دولي، وأكواد بي كونيكت لفرعه</li>
+  <li><b>مدير</b>كل الفروع + تعديل وإيقاف الأصناف والموردين، الاستيراد والرصيد الافتتاحي، والمستخدمين والفروع والإعدادات والنسخ الاحتياطي وسجل المراجعة</li>
 </ul>
 <div class="grid2">
 <form method="post" class="card form">
@@ -113,10 +134,11 @@
 <form method="post" class="card form narrow">
   {{ csrf_field() }}<h2>{{ 'تعديل مورد' if edit else 'مورد جديد' }}</h2>
   {% if edit %}<input type="hidden" name="id" value="{{ edit.id }}">{% endif %}
-  <label>اسم المورد<input name="name" required value="{{ edit.name if edit else '' }}"></label>
+  <label>اسم المورد<input name="name" required value="{{ edit.name if edit else '' }}" {{ 'readonly' if edit and not is_admin }}></label>
+  {% if edit and not is_admin %}<p class="hint">تغيير اسم المورد أو إيقافه من صلاحية المدير.</p>{% endif %}
   <label>التليفون<input name="phone" type="tel" value="{{ edit.phone if edit else '' }}"></label>
   <label>ملاحظات<input name="notes" value="{{ edit.notes if edit else '' }}"></label>
-  {% if edit %}<label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if edit.active }}> مفعّل (الإيقاف يخفيه من شاشة الوارد ولا يحذفه)</label>{% endif %}
+  {% if edit and is_admin %}<label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if edit.active }}> مفعّل (الإيقاف يخفيه من شاشة الوارد ولا يحذفه)</label>{% endif %}
   <button class="btn primary">حفظ</button> {% if edit %}<a href="{{ url_for('main.admin_suppliers') }}">إلغاء</a>{% endif %}
 </form>
 <div class="table-wrap"><table class="grid">

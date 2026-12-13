@@ -137,6 +137,23 @@ Flask + openpyxl only, no CDN or build step.
     off = `query_movements(hide_reversed=True)` drops reversed movements and the reversal rows (screen list, both sales
     variants, receipts log); it is a display/export filter only — item card and drug register always show everything.
     Export audit entries record kind, variant and whether reversed rows were included. Tests: `test_sales_log.py`.
+17. **Pharmacists manage new drugs and suppliers** (owner-approved). Routes `/admin/drugs`, `/admin/drugs/<id>/barcodes`,
+    `/admin/barcodes/<id>/delete`, `/admin/suppliers` accept pharmacist + admin; every other `/admin/*` route stays
+    admin-only. Each action is checked in the view (403), not by hiding buttons:
+    pharmacist may ADD a drug (all master fields), ADD an international barcode to any drug, add/remove a B-Connect code
+    only where `branch_id == g.user.branch_id`, ADD a supplier, change a supplier's phone/notes (name change or
+    (re)activation → 403). Editing an existing drug is admin-only, except a drug the pharmacist added themselves
+    (`drug_origin.created_by`) while it has no movement or stocktake line in any branch (`views._pharm_editable_ids`);
+    the pharmacist's edit never changes `active`; the `sub_per_main` lock rule is unchanged. Import/template, opening
+    balances, users, branches, settings, backup, audit stay admin-only. Pharmacists only see their own branch's
+    B-Connect codes on these screens.
+    Guardrails: an active drug with the same trade name + strength (Arabic-normalised, `ledger.norm_ar`) shows a warning
+    with the existing drug and needs the `confirm_dup` checkbox; a supplier whose name equals another after
+    normalisation (أإآٱ→ا, ة→ه, ى→ي, no tatweel/diacritics, collapsed spaces, casefold) is refused, also on rename.
+    New table `drug_origin(drug_id, created_by, branch_id, created_at)` — additive: in `db.ADDITIONS`, run by `init-db`
+    and ensured once per process from `get_db`, so the live database needs no manual step. Drugs from the Excel import
+    have no origin row. Admin list shows «أضافه: name — branch» and a filter `recent=1` (last 30 days). Audit details
+    carry «بواسطة name (username) — branch» for drug/supplier/barcode changes. Tests: `tests/test_pharm_master.py`.
 
 ## Known limitations / things worth a second look
 - Balance checks use the *current* total, not the balance at the (back-dated) business time, so the running

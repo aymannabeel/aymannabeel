@@ -208,6 +208,27 @@ DEFAULT_SETTINGS = {
 }
 
 
+# Tables added after the first release: run by init-db AND ensured at runtime (get_db), so a deployed database
+# needs no manual step. Additive only.
+# drug_origin: who added a drug from the app's form, from which branch. Drugs from the Excel import have no row.
+ADDITIONS = """
+CREATE TABLE IF NOT EXISTS drug_origin(
+  drug_id INTEGER PRIMARY KEY REFERENCES drugs(id),
+  created_by INTEGER REFERENCES users(id),
+  branch_id INTEGER REFERENCES branches(id),
+  created_at TEXT NOT NULL
+);
+"""
+_ensured = set()
+
+
+def ensure_additions(con, path):
+    """Create tables added after the first release (idempotent, once per process per database)."""
+    if path not in _ensured:
+        con.executescript(ADDITIONS)
+        _ensured.add(path)
+
+
 def connect(path):
     con = sqlite3.connect(path, timeout=30, isolation_level=None)
     con.row_factory = sqlite3.Row
@@ -220,6 +241,7 @@ def connect(path):
 
 def init_schema(con):
     con.executescript(SCHEMA)
+    con.executescript(ADDITIONS)
     for k, v in DEFAULT_SETTINGS.items():
         con.execute("INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)", (k, v))
 

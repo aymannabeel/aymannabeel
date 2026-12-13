@@ -32,6 +32,16 @@ def digits(s):
     return re.sub(r"[\s\-]", "", (s or "").translate(_DIGITS))
 
 
+_AR_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ة": "ه", "ى": "ي", "ـ": None})
+
+
+def norm_ar(s):
+    """Fold Arabic spelling variants for duplicate checks: hamza/madda alef -> ا, ة -> ه, ى -> ي,
+    no tatweel or diacritics, single spaces, case-insensitive Latin."""
+    s = re.sub(r"[\u0610-\u061A\u064B-\u065F\u0670]", "", (s or "").translate(_AR_FOLD))
+    return re.sub(r"\s+", " ", s).strip().casefold()
+
+
 def parse_qty(raw, allow_zero=False):
     s = digits(str(raw if raw is not None else ""))
     if not re.fullmatch(r"\d{1,6}", s):

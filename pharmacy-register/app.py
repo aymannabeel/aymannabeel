@@ -138,6 +138,7 @@ def get_db():
     if "db" not in g:
         from flask import current_app
         g.db = db.connect(current_app.config["DATABASE"])
+        db.ensure_additions(g.db, current_app.config["DATABASE"])
     return g.db
 
 

@@ -580,8 +580,71 @@ def admin_page(section, **kw):
     return render_template("admin.html", section=section, branches=branches(False), **kw)
 
 
+# ---------- drugs & suppliers master data ----------
+# Admin: everything. Pharmacist (owner-approved): add drugs, add international barcodes to any drug, add/remove
+# THEIR OWN branch's B-Connect codes, add suppliers, edit a supplier's phone/notes, and edit a drug they added
+# themselves while it has no movements anywhere. Every rule is checked here per action (403), not by hiding buttons.
+def _is_admin():
+    return g.user["role"] == "admin"
+
+
+def _who():
+    """Audit suffix: who and from which branch."""
+    return f" — بواسطة {g.user['full_name']} ({g.user['username']}) — {branch_name(g.user['branch_id'])}"
+
+
+def _pharm_editable_ids(con):
+    """Drugs this pharmacist added that still have no movement / stocktake line in any branch."""
+    return {r[0] for r in con.execute(
+        """SELECT o.drug_id FROM drug_origin o WHERE o.created_by=?
+           AND NOT EXISTS (SELECT 1 FROM movements m WHERE m.drug_id=o.drug_id)
+           AND NOT EXISTS (SELECT 1 FROM stocktake_lines l WHERE l.drug_id=o.drug_id)""", (g.user["id"],))}
+
+
+def _can_edit_drug(con, drug_id):
+    return _is_admin() or drug_id in _pharm_editable_ids(con)
+
+
+def _drug_dups(con, trade_name, strength, exclude_id=None):
+    n, st = ledger.norm_ar(trade_name), ledger.norm_ar(strength)
+    return [d for d in con.execute("SELECT * FROM drugs WHERE active=1 ORDER BY id")
+            if d["id"] != exclude_id and ledger.norm_ar(d["trade_name"]) == n and ledger.norm_ar(d["strength"]) == st]
+
+
+def _supplier_dup(con, name, exclude_id=None):
+    n = ledger.norm_ar(name)
+    return next((sp for sp in con.execute("SELECT * FROM suppliers ORDER BY id")
+                 if sp["id"] != exclude_id and ledger.norm_ar(sp["name"]) == n), None)
+
+
+def _drugs_page(con, draft=None, dups=None):
+    admin = _is_admin()
+    own = None if admin else g.user["branch_id"]
+    edit = con.execute("SELECT * FROM drugs WHERE id=?", (request.args.get("edit", type=int),)).fetchone()
+    editable = None if admin else _pharm_editable_ids(con)
+    can_edit = bool(edit) and (admin or edit["id"] in editable)
+    edit_codes = [c for c in con.execute("SELECT * FROM drug_barcodes WHERE drug_id=? ORDER BY kind DESC, branch_id, id",
+                                         (edit["id"],))
+                  if admin or c["kind"] == "intl" or c["branch_id"] == own] if edit else []
+    recent = admin and request.args.get("recent") == "1"
+    sql = """SELECT d.*, u.full_name added_by, ob.name added_branch, o.created_at added_at, o.branch_id origin_branch
+             FROM drugs d LEFT JOIN drug_origin o ON o.drug_id=d.id LEFT JOIN users u ON u.id=o.created_by
+             LEFT JOIN branches ob ON ob.id=o.branch_id"""
+    args = []
+    if recent:
+        sql += " WHERE o.created_at >= ?"
+        args.append((db.now() - dt.timedelta(days=30)).strftime(db.FMT))
+    drugs = con.execute(sql + " ORDER BY " + ("o.created_at DESC, " if recent else "") + "d.active DESC, d.trade_name",
+                        args).fetchall()
+    return admin_page("drugs", drugs=drugs, edit=edit, can_edit=can_edit, editable=editable,
+                      edit_locked=bool(edit) and exports.has_history(con, edit["id"]), edit_codes=edit_codes,
+                      codes=barcodes.codes_by_drug(con, branch_id=own, all_branches=admin),
+                      code_branches=branches(False) if admin else [b for b in branches(False) if b["id"] == own],
+                      draft=draft, dups=dups, recent=recent)
+
+
 @bp.route("/admin/drugs", methods=["GET", "POST"])
-@login_required(*ADMIN)
+@login_required(*PHARM)
 def admin_drugs():
     con = get_db()
     if request.method == "POST":
@@ -589,6 +652,10 @@ def admin_drugs():
         keys = ("code", "trade_name", "ingredient", "strength", "main_unit", "sub_unit", "schedule")
         v = {k: fm.get(k, "").strip() for k in keys}
         v["main_unit"], v["sub_unit"] = v["main_unit"] or "علبة", v["sub_unit"] or "شريط"
+        if fm.get("id"):
+            old = con.execute("SELECT * FROM drugs WHERE id=?", (fm.get("id", type=int),)).fetchone() or abort(404)
+            if not _can_edit_drug(con, old["id"]):
+                abort(403)
         try:
             v["min_stock"] = ledger.parse_qty(fm.get("min_stock") or "0", True)
             v["sub_per_main"] = ledger.parse_qty(fm.get("sub_per_main") or "1")
@@ -597,20 +664,28 @@ def admin_drugs():
                 raise LedgerError("الكود والاسم التجاري مطلوبان")
             cols = list(v)
             if fm.get("id"):
-                old = con.execute("SELECT * FROM drugs WHERE id=?", (int(fm["id"]),)).fetchone() or abort(404)
                 if old["sub_per_main"] != v["sub_per_main"] and exports.has_history(con, old["id"]):
                     raise LedgerError(
                         f"لا يمكن تغيير عدد {old['sub_unit']} في {old['main_unit']} ({old['sub_per_main']}) "
                         "لأن الصنف له حركات مسجلة. أوقف هذا الصنف وأنشئ صنفًا جديدًا بكود جديد بالعبوة الصحيحة.")
-                v["active"] = 1 if fm.get("active") else 0
+                # Only the admin (de)activates; a pharmacist's typo fix keeps the current state.
+                v["active"] = (1 if fm.get("active") else 0) if _is_admin() else old["active"]
                 con.execute(f"UPDATE drugs SET {', '.join(c + '=?' for c in v)} WHERE id=?",
                             (*v.values(), old["id"]))
-                audit("drug_update", f"#{old['id']} " + "، ".join(f"{k}={x}" for k, x in v.items()))
+                audit("drug_update", f"#{old['id']} " + "، ".join(f"{k}={x}" for k, x in v.items()) + _who())
             else:
-                new_id = con.execute(f"INSERT INTO drugs({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})",
-                                     tuple(v.values())).lastrowid
-                audit("drug_create", "، ".join(f"{k}={x}" for k, x in v.items()))
-                flash("تم حفظ الصنف. أضف الباركود الدولي و/أو كود بي كونيكت لكل فرع بالأسفل.", "ok")
+                dups = _drug_dups(con, v["trade_name"], v["strength"])
+                if dups and not fm.get("confirm_dup"):
+                    return _drugs_page(con, draft=v, dups=dups)
+                with db.immediate(con):
+                    new_id = con.execute(f"INSERT INTO drugs({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})",
+                                         tuple(v.values())).lastrowid
+                    con.execute("INSERT INTO drug_origin(drug_id, created_by, branch_id, created_at) VALUES(?,?,?,?)",
+                                (new_id, g.user["id"], g.user["branch_id"], db.now_s()))
+                    audit("drug_create", f"#{new_id} " + "، ".join(f"{k}={x}" for k, x in v.items())
+                          + (" (رغم وجود صنف بنفس الاسم والتركيز)" if dups else "") + _who())
+                flash("تم حفظ الصنف (رصيده صفر في كل الفروع حتى يُسجَّل وارد). "
+                      "أضف الباركود الدولي و/أو كود بي كونيكت بالأسفل.", "ok")
                 return redirect(url_for("main.admin_drugs", edit=new_id) + "#barcodes")
             flash("تم حفظ الصنف", "ok")
         except LedgerError as exc:
@@ -618,24 +693,24 @@ def admin_drugs():
         except sqlite3.IntegrityError:
             flash("الكود مستخدم لصنف آخر", "error")
         return redirect(url_for("main.admin_drugs"))
-    edit = con.execute("SELECT * FROM drugs WHERE id=?", (request.args.get("edit", type=int),)).fetchone()
-    edit_codes = con.execute("""SELECT * FROM drug_barcodes WHERE drug_id=? ORDER BY kind DESC, branch_id, id""",
-                             (edit["id"],)).fetchall() if edit else []
-    return admin_page("drugs", drugs=con.execute("SELECT * FROM drugs ORDER BY active DESC, trade_name").fetchall(),
-                      edit=edit, edit_locked=bool(edit) and exports.has_history(con, edit["id"]),
-                      edit_codes=edit_codes, codes=barcodes.codes_by_drug(con, all_branches=True))
+    return _drugs_page(con)
 
 
 @bp.route("/admin/drugs/<int:drug_id>/barcodes", methods=["POST"])
-@login_required(*ADMIN)
+@login_required(*PHARM)
 def admin_barcode_add(drug_id):
     con = get_db()
     con.execute("SELECT 1 FROM drugs WHERE id=?", (drug_id,)).fetchone() or abort(404)
     kind = request.form.get("kind")
+    branch_id = request.form.get("branch_id", type=int)
+    if kind not in barcodes.KINDS:
+        abort(400)
+    if not _is_admin() and kind == "bconnect" and branch_id != g.user["branch_id"]:
+        abort(403)  # pharmacists: B-Connect codes of their own branch only
     try:
         with db.immediate(con):
             code = barcodes.add_code(con, g.user, drug_id, kind, request.form.get("code", ""),
-                                     branch_id=request.form.get("branch_id", type=int), audit_ip=client_ip())
+                                     branch_id=branch_id, audit_ip=client_ip(), note=_who())
         flash(f"تمت إضافة {barcodes.KINDS[kind]}: {code}", "ok")
     except LedgerError as exc:
         flash(str(exc), "error")
@@ -645,12 +720,15 @@ def admin_barcode_add(drug_id):
 
 
 @bp.route("/admin/barcodes/<int:barcode_id>/delete", methods=["POST"])
-@login_required(*ADMIN)
+@login_required(*PHARM)
 def admin_barcode_delete(barcode_id):
     con = get_db()
+    row = con.execute("SELECT * FROM drug_barcodes WHERE id=?", (barcode_id,)).fetchone()
+    if row and not _is_admin() and not (row["kind"] == "bconnect" and row["branch_id"] == g.user["branch_id"]):
+        abort(403)  # international codes and other branches' codes: admin only
     try:
         with db.immediate(con):
-            row = barcodes.remove_code(con, g.user, barcode_id, client_ip())
+            row = barcodes.remove_code(con, g.user, barcode_id, client_ip(), note=_who())
         flash(f"تم حذف الكود {row['code']}", "ok")
         return redirect(url_for("main.admin_drugs", edit=row["drug_id"]) + "#barcodes")
     except LedgerError as exc:
@@ -781,27 +859,36 @@ def admin_user_password(uid):
 
 
 @bp.route("/admin/suppliers", methods=["GET", "POST"])
-@login_required(*ADMIN)
+@login_required(*PHARM)
 def admin_suppliers():
     con = get_db()
     if request.method == "POST":
         fm = request.form
         name, phone, notes = (fm.get(k, "").strip() for k in ("name", "phone", "notes"))
         phone = ledger.digits(phone)
+        old = None
+        if fm.get("id"):
+            old = con.execute("SELECT * FROM suppliers WHERE id=?", (fm.get("id", type=int),)).fetchone() or abort(404)
+            if not _is_admin():
+                if name != old["name"]:
+                    abort(403)  # renaming: admin only
+                if "active" in fm and (1 if fm.get("active") else 0) != old["active"]:
+                    abort(403)  # (de)activating: admin only; without the field the state is kept
         try:
             if not name:
                 raise LedgerError("اسم المورد مطلوب")
+            dup = _supplier_dup(con, name, old["id"] if old else None)
+            if dup:
+                raise LedgerError(f"يوجد مورد بنفس الاسم: «{dup['name']}»" + ("" if dup["active"] else " (موقوف)"))
             try:
-                if fm.get("id"):
-                    active = 1 if fm.get("active") else 0
-                    n = con.execute("UPDATE suppliers SET name=?, phone=?, notes=?, active=? WHERE id=?",
-                                    (name, phone, notes, active, int(fm["id"]))).rowcount
-                    if not n:
-                        abort(404)
-                    audit("supplier_update", f"#{fm['id']} {name} نشط={active}")
+                if old:
+                    active = (1 if fm.get("active") else 0) if _is_admin() else old["active"]
+                    con.execute("UPDATE suppliers SET name=?, phone=?, notes=?, active=? WHERE id=?",
+                                (name, phone, notes, active, old["id"]))
+                    audit("supplier_update", f"#{old['id']} {name} تليفون={phone} نشط={active}" + _who())
                 else:
                     con.execute("INSERT INTO suppliers(name, phone, notes) VALUES(?,?,?)", (name, phone, notes))
-                    audit("supplier_create", name)
+                    audit("supplier_create", name + _who())
             except sqlite3.IntegrityError:
                 raise LedgerError("يوجد مورد بنفس الاسم") from None
             flash("تم حفظ المورد", "ok")

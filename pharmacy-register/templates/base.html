@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{% endblock %} - سجل أدوية الجدول</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=11">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=12">
 </head>
 <body data-root="{{ request.script_root }}" class="{{ 'staff' if g.user else 'guest' }}">
 {% if g.user %}
@@ -24,6 +24,7 @@
     <a href="{{ url_for('main.stocktake') }}" class="{{ 'on' if 'stocktake' in ep }}">{{ icon('stocktake') }}<span>الجرد</span></a>
     <a href="{{ url_for('main.reports') }}" class="{{ 'on' if ep == 'main.reports' }}">{{ icon('reports') }}<span>التقارير</span></a>
     {% endif %}
+    {% if g.user.role == 'pharmacist' %}<a href="{{ url_for('main.admin_drugs') }}" class="{{ 'on' if ep in ('main.admin_drugs', 'main.admin_suppliers') }}">{{ icon('drugs') }}<span>الأصناف والموردون</span></a>{% endif %}
     {% if g.user.role == 'admin' %}<a href="{{ url_for('main.admin') }}" class="{{ 'on' if ep.startswith('main.admin') }}">{{ icon('admin') }}<span>الإدارة</span></a>{% endif %}
   </nav>
 </header>
@@ -48,6 +49,6 @@
 {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
 {% block content %}{% endblock %}
 </main>
-<script src="{{ url_for('static', filename='app.js') }}?v=11"></script>
+<script src="{{ url_for('static', filename='app.js') }}?v=12"></script>
 </body>
 </html>

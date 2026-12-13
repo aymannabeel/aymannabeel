@@ -366,7 +366,7 @@ def stocktake_report(con, user, branch_id, branch_name, date_from=None, date_to=
 
 def full_dump(con, user):
     wb = book()
-    tables = ["branches", "users", "drugs", "drug_barcodes", "suppliers", "movements", "stocktakes", "stocktake_lines",
+    tables = ["branches", "users", "drugs", "drug_barcodes", "drug_origin", "suppliers", "movements", "stocktakes", "stocktake_lines",
               "rx_image_status", "settings", "audit_log"]
     for t in tables:
         cur = con.execute(f"SELECT * FROM {t} ORDER BY 1")

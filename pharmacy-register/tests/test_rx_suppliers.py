@@ -95,8 +95,9 @@ def test_suppliers_admin(app, login, con):
     assert con.execute("SELECT COUNT(*) FROM suppliers").fetchone()[0] == 3  # never deleted
     acts = [r[0] for r in con.execute("SELECT action FROM audit_log")]
     assert "supplier_create" in acts and "supplier_update" in acts
-    assert login("pharmA").get("/admin/suppliers").status_code == 403
-    assert login("pharmA").post("/admin/suppliers", {"name": "x"}).status_code == 403
+    assert login("sellerA").get("/admin/suppliers").status_code == 403
+    assert login("sellerA").post("/admin/suppliers", {"name": "x"}).status_code == 403
+    assert login("pharmA").post("/admin/suppliers", {"id": str(sid), "name": "اسم آخر"}).status_code == 403
     wb = load_workbook(io.BytesIO(a.post("/admin/backup/excel").data))
     assert "suppliers" in wb.sheetnames and any(c.value == "فارما أوفر سيز" for row in wb["suppliers"] for c in row)
     # deactivated supplier is not offered and cannot be used

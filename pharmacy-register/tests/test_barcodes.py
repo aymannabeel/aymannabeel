@@ -175,7 +175,10 @@ def test_admin_barcode_routes(app, login, con):
     assert not con.execute("SELECT 1 FROM drug_barcodes WHERE code='L-75'").fetchone()
     acts = [r[0] for r in con.execute("SELECT action FROM audit_log WHERE action LIKE 'barcode_%' ORDER BY id")]
     assert acts == ["barcode_add", "barcode_add", "barcode_remove"]
-    assert login("pharmA").post("/admin/drugs/3/barcodes", {"kind": "intl", "code": EAN2}).status_code == 403
+    # pharmacists: international codes yes, other branches' B-Connect no (full matrix in test_pharm_master.py)
+    assert login("sellerA").post("/admin/drugs/3/barcodes", {"kind": "intl", "code": EAN2}).status_code == 403
+    assert login("pharmA").post("/admin/drugs/3/barcodes",
+                                {"kind": "bconnect", "branch_id": "2", "code": "X-1"}).status_code == 403
     # new drug -> redirected to its barcode section
     r = adm.post("/admin/drugs", {"code": "900", "trade_name": "جديد"})
     assert r.headers["Location"].endswith("#barcodes") and "edit=" in r.headers["Location"]
