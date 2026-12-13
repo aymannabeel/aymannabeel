@@ -15,14 +15,14 @@
 :root {
   /* blue / sky-blue («لبني») palette */
   --pri: #1d4ed8; --pri-d: #1e3a8a; --pri-m: #2563eb;           /* deep confident blue */
-  --sky: #0ea5e9; --sky-50: #f0f9ff; --sky-100: #e0f2fe; --sky-200: #bae6fd; --sky-300: #7dd3fc;
-  --bg: #f3f7fc; --card: #fff; --line: #d6e2ef; --line-2: #e6eef6;
+  --sky: #0b8fd0; --sky-50: #e8f2fb; --sky-100: #d4e7f8; --sky-200: #a9d3f2; --sky-300: #6bbce8;
+  --bg: #eaf1f9; --card: #fff; --line: #d6e2ef; --line-2: #e6eef6;
   --txt: #1e293b; --muted: #556479;                                /* slate; muted ≥ 5:1 on white */
   --ok: #166534; --ok-bg: #dcfce7; --ok-line: #86efac;
   --red: #b91c1c; --red-bg: #fee2e2; --red-line: #fca5a5;
   --amber: #8a4b00; --amber-bg: #fef3c7; --amber-line: #fcd34d;
   --blue-bg: var(--sky-100);
-  --ring: 0 0 0 3px rgba(14, 165, 233, .45);
+  --ring: 0 0 0 3px rgba(11, 143, 208, .45);
   --shadow: 0 1px 2px rgba(15, 40, 80, .06), 0 4px 14px rgba(15, 40, 80, .07);
   --r: 14px; --r-s: 10px;
   --font: "Cairo", system-ui, -apple-system, "Segoe UI", Tahoma, "Noto Sans Arabic", "Geeza Pro", Arial, sans-serif;
@@ -268,8 +268,8 @@ form.add-code .btn { margin: 0; }
 form.add-code input[name=code]::placeholder { font-family: inherit; direction: rtl; text-align: right; }
 
 /* login */
-body.guest { min-height: 100vh; background: radial-gradient(1200px 600px at 85% -10%, #bae6fd 0%, transparent 60%),
-             linear-gradient(160deg, #e0f2fe 0%, #f0f9ff 45%, #dbeafe 100%); }
+body.guest { min-height: 100vh; background: radial-gradient(1200px 600px at 85% -10%, #a9d3f2 0%, transparent 60%),
+             linear-gradient(160deg, #d4e7f8 0%, #e8f2fb 45%, #cfe0f5 100%); }
 .login { margin-top: 9vh; padding: 26px 22px 22px; border-radius: 20px; box-shadow: 0 10px 40px rgba(30, 64, 175, .15); }
 .login .login-mark { display: flex; justify-content: center; margin-bottom: 6px; }
 .login .login-mark svg.mark { width: 64px; height: 64px; }
