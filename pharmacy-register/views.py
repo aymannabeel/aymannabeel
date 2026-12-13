@@ -57,10 +57,9 @@ def drug_list(branch_id):
 
 
 def date_arg(name):
-    v = ledger.digits(request.args.get(name, ""))
     try:
-        return dt.date.fromisoformat(v).isoformat() if v else None
-    except ValueError:
+        return ledger.parse_date(request.args.get(name, ""), name)
+    except LedgerError:
         return None
 
 

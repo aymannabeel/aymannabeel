@@ -210,3 +210,11 @@ def test_concurrent_devices_cannot_oversell(app, con):
     [t.join() for t in threads]
     assert sorted(results) == ["ok", "refused", "refused", "refused"]
     assert ledger.balance(con, 1, 1) == 2
+
+
+def test_dates_keep_dashes_for_python310():
+    """Python 3.10's fromisoformat only accepts YYYY-MM-DD; inputs must not lose their dashes."""
+    assert ledger.parse_date("2027-01-13", "x") == "2027-01-13"
+    assert ledger.parse_date("٢٠٢٧-٠١-١٣", "x") == "2027-01-13"
+    assert ledger.parse_date("20270113", "x") == "2027-01-13"
+    assert ledger.parse_date(" ", "x") is None

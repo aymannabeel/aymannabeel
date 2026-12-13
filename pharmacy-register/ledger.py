@@ -78,9 +78,11 @@ def check_national_id(raw):
 
 
 def parse_date(raw, label):
-    s = digits(raw)
+    s = re.sub(r"\s", "", (raw or "").translate(_DIGITS))
     if not s:
         return None
+    if re.fullmatch(r"\d{8}", s):  # compact form; Python 3.10 only parses YYYY-MM-DD
+        s = f"{s[:4]}-{s[4:6]}-{s[6:]}"
     try:
         return dt.date.fromisoformat(s).isoformat()
     except ValueError:
@@ -90,7 +92,7 @@ def parse_date(raw, label):
 def business_time(con, role, raw, allowed=True):
     """Return (moved_at str, is_late). Future refused; sellers limited to the late window."""
     n = db.now()
-    raw = digits(raw).replace("T", " ") if raw else ""
+    raw = " ".join((raw or "").translate(_DIGITS).replace("T", " ").split())  # keep dashes: Python 3.10 needs them
     if not raw:
         return n.strftime(db.FMT), 0
     if not allowed:
