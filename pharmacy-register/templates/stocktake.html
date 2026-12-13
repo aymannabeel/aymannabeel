@@ -11,10 +11,11 @@
   <thead><tr><th>الصنف</th><th class="num">رصيد النظام</th><th>المعدود</th><th class="num">الفرق</th><th>السبب</th></tr></thead>
   <tbody>
   {% for d in drugs %}
-  <tr data-sys="{{ d.balance }}">
-    <td><b>{{ d.name }}</b> <small>{{ d.strength }} · {{ d.unit }}</small></td>
-    <td class="num">{{ d.balance }}<input type="hidden" name="sys_{{ d.id }}" value="{{ d.balance }}"></td>
-    <td><input class="count" name="count_{{ d.id }}" inputmode="numeric" autocomplete="off" value="{{ form.get('count_%d'|format(d.id), '') }}"></td>
+  <tr data-sys="{{ d.balance }}" data-spm="{{ d.spm }}" data-main="{{ d.main }}" data-sub="{{ d.sub }}">
+    <td><b>{{ d.name }}</b> <small>{{ d.strength }}{% if d.spm > 1 %} · {{ d.main }} = {{ d.spm }} {{ d.sub }}{% endif %}</small></td>
+    <td class="num">{{ fmt_qty(d.balance, d.spm, d.main, d.sub) }}<input type="hidden" name="sys_{{ d.id }}" value="{{ d.balance }}"></td>
+    <td class="counts"><label class="cnt"><input class="count" name="count_main_{{ d.id }}" inputmode="numeric" autocomplete="off" aria-label="{{ d.main }}" value="{{ form.get('count_main_%d'|format(d.id), '') }}"><small>{{ d.main }}</small></label>
+      {% if d.spm > 1 %}<label class="cnt"><input class="count" name="count_sub_{{ d.id }}" inputmode="numeric" autocomplete="off" aria-label="{{ d.sub }}" value="{{ form.get('count_sub_%d'|format(d.id), '') }}"><small>{{ d.sub }}</small></label>{% endif %}</td>
     <td class="num diff"></td>
     <td><input class="reason" name="reason_{{ d.id }}" value="{{ form.get('reason_%d'|format(d.id), '') }}" placeholder="سبب الفرق"></td>
   </tr>

@@ -97,6 +97,67 @@ def business_time(con, role, raw, allowed=True):
     return t.strftime(db.FMT), int(t < n - dt.timedelta(minutes=10))
 
 
+# ---------- units ----------
+def fmt_qty(q, spm=1, main="علبة", sub="شريط"):
+    """Sub-unit integer -> 'N علبة + M شريط' (zero parts omitted; main unit only when spm == 1)."""
+    q, spm = int(q or 0), max(int(spm or 1), 1)
+    neg, q = q < 0, abs(q)
+    if spm == 1:
+        return f"{'-' if neg else ''}{q} {main}"
+    b, r = divmod(q, spm)
+    parts = ([f"{b} {main}"] if b else []) + ([f"{r} {sub}"] if r else [])
+    text = " + ".join(parts) or f"0 {main}"
+    return ("-" + (f"({text})" if len(parts) > 1 else text)) if neg else text
+
+
+def dfmt(drug, q):
+    """Format with the drug master's current pack definition."""
+    return fmt_qty(q, drug["sub_per_main"], drug["main_unit"], drug["sub_unit"])
+
+
+def mfmt(m, q):
+    """Format with a movement row's pack snapshot."""
+    return fmt_qty(q, m["spm"], m["unit_main"], m["unit_sub"])
+
+
+def entered_text(m):
+    """The quantity exactly as the user typed it, e.g. '1 شريط' or '2 علبة + 1 شريط'."""
+    parts = ([f"{m['entry_main']} {m['unit_main']}"] if m["entry_main"] else []) + \
+            ([f"{m['entry_sub']} {m['unit_sub']}"] if m["entry_sub"] else [])
+    return " + ".join(parts) or "0"
+
+
+def parse_entry(drug, data, mode):
+    """Quantity from a form -> (entry_main, entry_sub, total_in_sub_units).
+    mode 'main': main units only (receipts). 'unit': qty + unit toggle (sales).
+    'mixed': qty (main) + qty_sub (sub), either may be blank (return/disposal/transfer/opening)."""
+    spm = drug["sub_per_main"]
+    if mode == "main":
+        m, s_ = parse_qty(data.get("qty")), 0
+    elif mode == "unit":
+        q = parse_qty(data.get("qty"))
+        unit = data.get("unit") or "main"
+        if unit not in ("main", "sub"):
+            raise LedgerError("اختر الوحدة")
+        if unit == "sub" and spm == 1:
+            raise LedgerError(f"هذا الصنف يُصرف بـ{drug['main_unit']} فقط")
+        m, s_ = (q, 0) if unit == "main" else (0, q)
+    else:
+        m = parse_qty(data.get("qty") or "0", allow_zero=True)
+        s_ = parse_qty(data.get("qty_sub") or "0", allow_zero=True)
+        if s_ and spm == 1:
+            raise LedgerError(f"هذا الصنف ليس له وحدة صغرى؛ اكتب الكمية بـ{drug['main_unit']}")
+        if not m and not s_:
+            raise LedgerError("الكمية يجب أن تكون أكبر من صفر")
+    return m, s_, m * spm + s_
+
+
+def pack_fields(drug, entry_main, entry_sub):
+    return dict(spm=drug["sub_per_main"], unit_main=drug["main_unit"],
+                unit_sub=drug["sub_unit"] if drug["sub_per_main"] > 1 else "",
+                entry_main=entry_main, entry_sub=entry_sub)
+
+
 def balance(con, branch_id, drug_id, before=None):
     sql = "SELECT COALESCE(SUM(qty),0) FROM movements WHERE branch_id=? AND drug_id=?"
     args = [branch_id, drug_id]
@@ -137,7 +198,8 @@ def _active(con, table, id_, label):
 
 COLS = ("branch_id drug_id type qty moved_at created_at created_by is_late notes reversal_of "
         "linked_id stocktake_id customer_name customer_phone national_id governorate address "
-        "doctor_name rx_date rx_image supplier_id invoice_no batch_no expiry_date").split()
+        "doctor_name rx_date rx_image supplier_id invoice_no batch_no expiry_date "
+        "spm unit_main unit_sub entry_main entry_sub").split()
 
 
 def _insert(con, **f):
@@ -150,10 +212,11 @@ def _insert(con, **f):
     return cur.lastrowid
 
 
-def _need_stock(con, branch_id, drug_id, qty):
-    bal = balance(con, branch_id, drug_id)
+def _need_stock(con, branch_id, drug, qty):
+    """qty in sub units."""
+    bal = balance(con, branch_id, drug["id"])
     if qty > bal:
-        raise LedgerError(f"الكمية المطلوبة ({qty}) أكبر من الرصيد المتاح ({bal})")
+        raise LedgerError(f"الكمية المطلوبة ({dfmt(drug, qty)}) أكبر من الرصيد المتاح ({dfmt(drug, bal)})")
 
 
 def validate_fields(con, mtype, data, moved_at):
@@ -226,41 +289,45 @@ def post(con, user, branch_id, mtype, data, nonce=None, rx_image=None):
     Returns (movement_id, new_balance)."""
     if mtype not in SIGN or mtype.startswith("transfer"):
         raise LedgerError("نوع حركة غير صحيح")
-    qty = parse_qty(data.get("qty"))
+    mode = {"sale": "unit", "receipt": "main"}.get(mtype, "mixed")
+    if mode != "mixed":
+        parse_qty(data.get("qty"))  # fail fast on a bad number
     moved_at, is_late = business_time(con, user["role"], data.get("moved_at"), mtype in LATE_ALLOWED)
     fields = validate_fields(con, mtype, data, moved_at)
     drug_id = int(digits(str(data.get("drug_id") or "0")) or 0)
     with db.immediate(con):
         _claim_nonce(con, nonce)
         _active(con, "branches", branch_id, "الفرع")
-        _active(con, "drugs", drug_id, "الصنف")
+        drug = _active(con, "drugs", drug_id, "الصنف")
+        em, es, qty = parse_entry(drug, data, mode)
         if mtype == "receipt":
             _check_receipt(con, branch_id, drug_id, fields)
         if SIGN[mtype] < 0:
-            _need_stock(con, branch_id, drug_id, qty)
+            _need_stock(con, branch_id, drug, qty)
         mid = _insert(con, branch_id=branch_id, drug_id=drug_id, type=mtype, qty=SIGN[mtype] * qty,
                       moved_at=moved_at, is_late=is_late, created_by=user["id"],
                       notes=(data.get("notes") or "").strip(),
-                      rx_image=rx_image if mtype == "sale" else None, **fields)
+                      rx_image=rx_image if mtype == "sale" else None, **fields, **pack_fields(drug, em, es))
         return mid, balance(con, branch_id, drug_id)
 
 
-def transfer(con, user, from_branch, to_branch, drug_id, qty_raw, notes="", nonce=None):
-    qty = parse_qty(qty_raw)
+def transfer(con, user, from_branch, to_branch, drug_id, qty_main="", qty_sub="", notes="", nonce=None):
+    """Quantity in main + sub units. Writes a linked out/in pair in one transaction."""
     if int(from_branch) == int(to_branch):
         raise LedgerError("اختر فرعًا مختلفًا للتحويل")
     with db.immediate(con):
         _claim_nonce(con, nonce)
         src = _active(con, "branches", from_branch, "الفرع")
         dst = _active(con, "branches", to_branch, "الفرع المحوَّل إليه")
-        _active(con, "drugs", drug_id, "الصنف")
-        _need_stock(con, src["id"], drug_id, qty)
-        t = db.now_s()
+        drug = _active(con, "drugs", drug_id, "الصنف")
+        em, es, qty = parse_entry(drug, {"qty": qty_main, "qty_sub": qty_sub}, "mixed")
+        _need_stock(con, src["id"], drug, qty)
+        t, pack = db.now_s(), pack_fields(drug, em, es)
         out_id = _insert(con, branch_id=src["id"], drug_id=drug_id, type="transfer_out", qty=-qty,
-                         created_at=t, created_by=user["id"], notes=f"إلى {dst['name']}. {notes}".strip())
+                         created_at=t, created_by=user["id"], notes=f"إلى {dst['name']}. {notes}".strip(), **pack)
         in_id = _insert(con, branch_id=dst["id"], drug_id=drug_id, type="transfer_in", qty=qty,
                         created_at=t, created_by=user["id"], linked_id=out_id,
-                        notes=f"من {src['name']}. {notes}".strip())
+                        notes=f"من {src['name']}. {notes}".strip(), **pack)
         return out_id, in_id
 
 
@@ -292,31 +359,38 @@ def reverse(con, user, mid, reason, allowed_branch=None):
             legs.append(other)
         ids = []
         for leg in legs:
+            drug = con.execute("SELECT * FROM drugs WHERE id=?", (leg["drug_id"],)).fetchone()
             if leg["qty"] > 0:
-                _need_stock(con, leg["branch_id"], leg["drug_id"], leg["qty"])
+                _need_stock(con, leg["branch_id"], drug, leg["qty"])
             ids.append(_insert(con, branch_id=leg["branch_id"], drug_id=leg["drug_id"], type="reversal",
-                               qty=-leg["qty"], created_by=user["id"], reversal_of=leg["id"],
-                               notes=reason))
+                               qty=-leg["qty"], created_by=user["id"], reversal_of=leg["id"], notes=reason,
+                               spm=leg["spm"], unit_main=leg["unit_main"], unit_sub=leg["unit_sub"],
+                               entry_main=leg["entry_main"], entry_sub=leg["entry_sub"]))
         db.audit(con, user, "reverse", f"عكس الحركة #{mid} ({TYPE_LABELS[m['type']]}): {reason}")
         return ids
 
 
 def stocktake(con, user, branch_id, lines, notes="", nonce=None):
-    """lines: [(drug_id, expected_system_qty, counted_raw, reason)]; blank counted = not counted.
-    Posts one adjustment movement per non-zero difference."""
+    """lines: [(drug_id, expected_system_qty_in_sub, counted_main_raw, counted_sub_raw, reason)].
+    Both counted fields blank = not counted. Posts one adjustment movement per non-zero difference."""
     clean, errors = [], []
-    names = {r["id"]: r["trade_name"] for r in con.execute("SELECT id, trade_name FROM drugs")}
-    for drug_id, expected, counted_raw, reason in lines:
-        if not digits(counted_raw):
+    drugs = {r["id"]: r for r in con.execute("SELECT * FROM drugs")}
+    for drug_id, expected, main_raw, sub_raw, reason in lines:
+        d = drugs.get(drug_id)
+        if d is None or (not digits(main_raw) and not digits(sub_raw)):
             continue
         try:
-            counted = parse_qty(counted_raw, allow_zero=True)
+            cm = parse_qty(main_raw or "0", allow_zero=True)
+            cs = parse_qty(sub_raw or "0", allow_zero=True)
+            if cs and d["sub_per_main"] == 1:
+                raise LedgerError("")
         except LedgerError:
-            errors.append(f"{names.get(drug_id)}: الكمية المعدودة غير صحيحة")
+            errors.append(f"{d['trade_name']}: الكمية المعدودة غير صحيحة")
             continue
+        counted = cm * d["sub_per_main"] + cs
         if counted != int(expected) and not (reason or "").strip():
-            errors.append(f"{names.get(drug_id)}: يوجد فرق ويجب كتابة السبب")
-        clean.append((drug_id, int(expected), counted, (reason or "").strip()))
+            errors.append(f"{d['trade_name']}: يوجد فرق ({dfmt(d, counted - int(expected))}) ويجب كتابة السبب")
+        clean.append((d, int(expected), counted, (reason or "").strip()))
     if errors:
         raise LedgerError(" — ".join(errors))
     if not clean:
@@ -324,29 +398,30 @@ def stocktake(con, user, branch_id, lines, notes="", nonce=None):
     with db.immediate(con):
         _claim_nonce(con, nonce)
         _active(con, "branches", branch_id, "الفرع")
-        changed = [names[d] for d, exp, _, _ in clean if balance(con, branch_id, d) != exp]
+        changed = [d["trade_name"] for d, exp, _, _ in clean if balance(con, branch_id, d["id"]) != exp]
         if changed:
             raise LedgerError("تغيّر رصيد بعض الأصناف أثناء الجرد (تم بيع أو استلام): "
                               + "، ".join(changed) + ". راجع الكميات وأعد الحفظ.")
         t = db.now_s()
         st_id = con.execute("INSERT INTO stocktakes(branch_id, taken_at, created_by, notes) VALUES(?,?,?,?)",
                             (branch_id, t, user["id"], notes.strip())).lastrowid
-        for drug_id, system, counted, reason in clean:
+        for d, system, counted, reason in clean:
             diff = counted - system
             mid = None
             if diff:
-                mid = _insert(con, branch_id=branch_id, drug_id=drug_id, type="adjustment", qty=diff,
+                em, es = divmod(abs(diff), d["sub_per_main"])
+                mid = _insert(con, branch_id=branch_id, drug_id=d["id"], type="adjustment", qty=diff,
                               created_at=t, created_by=user["id"], stocktake_id=st_id,
-                              notes=f"جرد #{st_id}: {reason}")
+                              notes=f"جرد #{st_id}: {reason}", **pack_fields(d, em, es))
             con.execute("""INSERT INTO stocktake_lines(stocktake_id, drug_id, system_qty, counted_qty,
                            diff, reason, movement_id) VALUES(?,?,?,?,?,?,?)""",
-                        (st_id, drug_id, system, counted, diff, reason, mid))
+                        (st_id, d["id"], system, counted, diff, reason, mid))
         db.audit(con, user, "stocktake", f"جرد #{st_id} فرع {branch_id}، {len(clean)} صنف")
         return st_id
 
 
 MOVEMENT_SELECT = """
-SELECT m.*, d.code, d.trade_name, d.strength, d.unit, b.name AS branch_name,
+SELECT m.*, d.code, d.trade_name, d.strength, d.tabs_per_sub, b.name AS branch_name,
        u.full_name AS user_name, r.id AS reversed_by, r.notes AS reversal_reason,
        o.type AS orig_type, s.archived_at AS rx_archived_at, s.deleted_at AS rx_deleted_at,
        sp.name AS supplier

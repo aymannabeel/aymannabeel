@@ -17,6 +17,19 @@
     if (text !== undefined) e.textContent = text;
     return e;
   }
+  /* Same rules as ledger.fmt_qty in Python: sub-unit integer -> "N علبة + M شريط". */
+  function fmtQty(q, spm, main, sub) {
+    q = parseInt(q, 10) || 0; spm = Math.max(parseInt(spm, 10) || 1, 1);
+    var neg = q < 0; q = Math.abs(q);
+    if (spm === 1) return (neg ? '-' : '') + q + ' ' + main;
+    var b = Math.floor(q / spm), r = q % spm, parts = [];
+    if (b) parts.push(b + ' ' + main);
+    if (r) parts.push(r + ' ' + sub);
+    var t = parts.join(' + ') || ('0 ' + main);
+    return neg ? '-' + (parts.length > 1 ? '(' + t + ')' : t) : t;
+  }
+  window.fmtQty = fmtQty;
+  function num(v) { return parseInt(ascii(v), 10) || 0; }
   function getJSON(url, cb) {
     fetch(ROOT + url, { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) { if (j) cb(j); }).catch(function () {});
@@ -27,10 +40,25 @@
     var drugs = JSON.parse(p.querySelector('.drugs-data').textContent);
     var search = p.querySelector('.search'), hidden = p.querySelector('input[name=drug_id]');
     var list = p.querySelector('.options'), picked = p.querySelector('.picked'), bal = p.querySelector('[data-balance]');
-    function show(d) { bal.textContent = d.balance + ' ' + d.unit; picked.classList.toggle('zero', d.balance <= 0); }
+    function show(d) { bal.textContent = fmtQty(d.balance, d.spm, d.main, d.sub); picked.classList.toggle('zero', d.balance <= 0); }
+    function applyUnits(d) {
+      var form = p.form || search.form;
+      p.dataset.spm = d.spm;
+      form.querySelectorAll('[data-name=main]').forEach(function (e) { e.textContent = d.main; });
+      form.querySelectorAll('[data-name=sub]').forEach(function (e) { e.textContent = d.sub; });
+      var tog = form.querySelector('[data-unit-toggle]');
+      if (tog) {
+        tog.hidden = d.spm <= 1;
+        if (d.spm <= 1) tog.querySelector('input[value=main]').checked = true;
+      }
+      var sw = form.querySelector('[data-sub-wrap]');
+      if (sw) { sw.hidden = d.spm <= 1; if (d.spm <= 1) sw.querySelector('input').value = ''; }
+    }
     function choose(d) {
       hidden.value = d.id; p.dataset.balance = d.balance;
       p.querySelector('.pname').textContent = d.name + ' ' + d.strength;
+      p.querySelector('.ppack').textContent = d.spm > 1 ? '(' + d.main + ' = ' + d.spm + ' ' + d.sub + ')' : '';
+      applyUnits(d);
       show(d); picked.hidden = false; search.hidden = true; list.hidden = true;
       getJSON('/api/balance?drug_id=' + d.id + '&branch=' + p.dataset.branch, function (j) {
         d.balance = j.balance; p.dataset.balance = j.balance; show(d);
@@ -49,7 +77,7 @@
         var t = el('span', 'n', d.name + ' ' + d.strength);
         t.appendChild(el('small', '', '  ' + d.code + (d.ingredient ? ' · ' + d.ingredient : '')));
         b.appendChild(t);
-        b.appendChild(el('span', 'b', d.balance + ' ' + d.unit));
+        b.appendChild(el('span', 'b', fmtQty(d.balance, d.spm, d.main, d.sub)));
         b.addEventListener('click', function () { choose(d); });
         list.appendChild(b);
       });
@@ -72,8 +100,8 @@
   /* ---- qty steppers ---- */
   document.querySelectorAll('[data-step]').forEach(function (b) {
     b.addEventListener('click', function () {
-      var i = b.parentNode.querySelector('input');
-      i.value = Math.max(1, (parseInt(ascii(i.value), 10) || 0) + parseInt(b.dataset.step, 10));
+      var i = b.parentNode.querySelector('input'), min = b.dataset.min === undefined ? 1 : parseInt(b.dataset.min, 10);
+      i.value = Math.max(min, num(i.value) + parseInt(b.dataset.step, 10));
     });
   });
 
@@ -162,16 +190,18 @@
 
   /* ---- stocktake live difference ---- */
   document.querySelectorAll('form[data-stocktake] tr[data-sys]').forEach(function (tr) {
-    var c = tr.querySelector('.count'), r = tr.querySelector('.reason'), d = tr.querySelector('.diff');
+    var cm = tr.querySelector('input[name^=count_main_]'), cs = tr.querySelector('input[name^=count_sub_]');
+    var r = tr.querySelector('.reason'), d = tr.querySelector('.diff'), ds = tr.dataset;
     var upd = function () {
-      var v = ascii(c.value).trim();
-      if (v === '') { d.textContent = ''; r.required = false; tr.classList.remove('has-diff'); return; }
-      var diff = (parseInt(v, 10) || 0) - parseInt(tr.dataset.sys, 10);
-      d.textContent = diff > 0 ? '+' + diff : diff;
+      if (ascii(cm.value).trim() === '' && (!cs || ascii(cs.value).trim() === '')) {
+        d.textContent = ''; r.required = false; tr.classList.remove('has-diff'); return;
+      }
+      var diff = num(cm.value) * parseInt(ds.spm, 10) + (cs ? num(cs.value) : 0) - parseInt(ds.sys, 10);
+      d.textContent = diff === 0 ? '0' : (diff > 0 ? '+' : '') + fmtQty(diff, ds.spm, ds.main, ds.sub);
       r.required = diff !== 0;
       tr.classList.toggle('has-diff', diff !== 0);
     };
-    c.addEventListener('input', upd); upd();
+    cm.addEventListener('input', upd); if (cs) cs.addEventListener('input', upd); upd();
   });
 
   /* ---- table filter ---- */
@@ -196,9 +226,15 @@
       }
       var op = form.querySelector('input[name=op]');
       var outgoing = form.hasAttribute('data-sale') || (op && op.value !== 'receipt' && op.value !== 'return');
-      var q = form.querySelector('input[name=qty]');
-      if (picker && outgoing && q && parseInt(ascii(q.value), 10) > parseInt(picker.dataset.balance, 10)) {
-        e.preventDefault(); alert('الكمية أكبر من الرصيد المتاح (' + picker.dataset.balance + ')'); return;
+      var q = form.querySelector('input[name=qty]'), qs = form.querySelector('input[name=qty_sub]');
+      if (picker && q) {
+        var spm = parseInt(picker.dataset.spm, 10) || 1, unit = form.querySelector('input[name=unit]:checked');
+        var want = unit ? num(q.value) * (unit.value === 'main' ? spm : 1) : num(q.value) * spm + (qs ? num(qs.value) : 0);
+        if (want <= 0) { e.preventDefault(); alert('اكتب الكمية'); q.focus(); return; }
+        if (outgoing && want > parseInt(picker.dataset.balance, 10)) {
+          e.preventDefault();
+          alert('الكمية أكبر من الرصيد المتاح (' + picker.querySelector('[data-balance]').textContent + ')'); return;
+        }
       }
       if (form.dataset.confirm && !confirm(form.dataset.confirm)) { e.preventDefault(); return; }
       if (form.hasAttribute('data-once')) {

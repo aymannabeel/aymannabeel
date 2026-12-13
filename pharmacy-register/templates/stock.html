@@ -4,15 +4,15 @@
 <div class="head-row"><h1>الأرصدة</h1>{{ branch_switch('main.stock', branches, branch_id, allow_all=True) }}</div>
 <input type="search" class="search filter" placeholder="بحث في الأصناف…" data-filter="#stock-table">
 <div class="table-wrap"><table class="grid mid" id="stock-table">
-<thead><tr><th>الصنف</th><th>الوحدة</th>{% for b in shown %}<th class="num">{{ b.name }}</th>{% endfor %}{% if shown|length > 1 %}<th class="num">الإجمالي</th>{% endif %}<th class="num">حد الطلب</th></tr></thead>
+<thead><tr><th>الصنف</th><th>العبوة</th>{% for b in shown %}<th class="num">{{ b.name }}</th>{% endfor %}{% if shown|length > 1 %}<th class="num">الإجمالي</th>{% endif %}<th class="num">حد الطلب</th></tr></thead>
 <tbody>
 {% for d, qs, lows in rows %}
 <tr class="{{ 'low' if true in lows }}">
   <td><b>{{ d.trade_name }}</b> <small>{{ d.strength }}</small><br><small class="muted">{{ d.code }} · {{ d.ingredient }}</small></td>
-  <td>{{ d.unit }}</td>
-  {% for b in shown %}<td class="num"><a class="qty-link {{ 'low' if lows[loop.index0] }}" href="{{ url_for('main.item_card', drug_id=d.id, branch=b.id if g.user.role == 'admin' else None) }}">{{ qs[loop.index0] }}</a></td>{% endfor %}
-  {% if shown|length > 1 %}<td class="num"><b>{{ qs|sum }}</b></td>{% endif %}
-  <td class="num muted">{{ d.min_stock }}</td>
+  <td class="pack">{% if d.sub_per_main > 1 %}{{ d.main_unit }} = {{ d.sub_per_main }} {{ d.sub_unit }}<br><small>{{ d.sub_unit }} = {{ d.tabs_per_sub }} قرص</small>{% else %}{{ d.main_unit }}{% endif %}</td>
+  {% for b in shown %}<td class="num"><a class="qty-link {{ 'low' if lows[loop.index0] }}" href="{{ url_for('main.item_card', drug_id=d.id, branch=b.id if g.user.role == 'admin' else None) }}">{{ dfmt(d, qs[loop.index0]) }}</a></td>{% endfor %}
+  {% if shown|length > 1 %}<td class="num"><b>{{ dfmt(d, qs|sum) }}</b></td>{% endif %}
+  <td class="num muted">{{ d.min_stock }} {{ d.main_unit }}</td>
 </tr>
 {% else %}<tr><td colspan="9" class="empty">لا توجد أصناف. أضفها من الإدارة.</td></tr>{% endfor %}
 </tbody></table></div>

@@ -9,9 +9,17 @@
   {{ drug_picker(drugs, branch_id, form.get('drug_id')) }}
   <div class="row">
     <label class="qty">الكمية
-      <span class="stepper"><button type="button" data-step="-1" aria-label="أقل">−</button>
-      <input name="qty" inputmode="numeric" value="{{ form.get('qty', '1') }}" required autocomplete="off">
-      <button type="button" data-step="1" aria-label="أكثر">+</button></span></label>
+      <span class="stepper"><button type="button" data-step="-1" data-min="{{ 1 if op == 'receipt' else 0 }}" aria-label="أقل">−</button>
+      <input name="qty" inputmode="numeric" value="{{ form.get('qty', '1' if op == 'receipt' else '') }}" {{ 'required' if op == 'receipt' }} autocomplete="off" placeholder="0">
+      <button type="button" data-step="1" data-min="{{ 1 if op == 'receipt' else 0 }}" aria-label="أكثر">+</button></span>
+      <small>بالـ<span data-name="main">علبة</span></small></label>
+    {% if op != 'receipt' %}
+    <label class="qty" data-sub-wrap>وحدات صغرى إضافية
+      <span class="stepper"><button type="button" data-step="-1" data-min="0" aria-label="أقل">−</button>
+      <input name="qty_sub" inputmode="numeric" value="{{ form.get('qty_sub', '') }}" autocomplete="off" placeholder="0">
+      <button type="button" data-step="1" data-min="0" aria-label="أكثر">+</button></span>
+      <small>بالـ<span data-name="sub">شريط</span></small></label>
+    {% endif %}
     {% if op == 'transfer' %}
     <label>إلى فرع<select name="to_branch" required><option value="">— اختر —</option>
       {% for b in branches if b.id != branch_id %}<option value="{{ b.id }}" {{ 'selected' if form.get('to_branch') == b.id|string }}>{{ b.name }}</option>{% endfor %}</select></label>
@@ -23,7 +31,7 @@
   <div class="row">
     <label>المورد<select name="supplier_id" required data-remember="sup-{{ branch_id }}">
       <option value="">— اختر المورد —</option>
-      {% for sp in suppliers %}<option value="{{ sp.id }}" {{ 'selected' if (form.get('supplier_id') or last_supplier) == sp.id|string }}>{{ sp.name }}</option>{% endfor %}</select></label>
+      {% for sp in suppliers %}<option value="{{ sp.id }}" {{ 'selected' if (form.get('supplier_id') or last_supplier) == sp.id|string or suppliers|length == 1 }}>{{ sp.name }}</option>{% endfor %}</select></label>
     <label>رقم فاتورة الشراء (بي كونيكت)<input name="invoice_no" required autocomplete="off" value="{{ form.get('invoice_no', '') }}"></label>
   </div>
   <div class="row">

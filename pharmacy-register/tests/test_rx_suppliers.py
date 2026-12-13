@@ -7,7 +7,7 @@ from openpyxl import load_workbook
 
 import db
 import ledger
-from conftest import opening, receipt_data, sale_data, user
+from conftest import opening, raw_insert, receipt_data, sale_data, user
 from ledger import LedgerError
 
 
@@ -26,8 +26,7 @@ def test_doctor_and_rx_date_required(con):
     assert (m["doctor_name"], m["rx_date"]) == ("د. منى", "2026-12-13")
     # schema backstop
     with pytest.raises(sqlite3.IntegrityError):
-        con.execute("INSERT INTO movements(branch_id, drug_id, type, qty, moved_at, created_at, created_by) "
-                    "VALUES(1, 1, 'sale', -1, 'x', 'x', 1)")
+        raw_insert(con, type="sale", qty=-1)
 
 
 def test_rx_date_rules(con):
@@ -133,8 +132,7 @@ def test_receipt_requires_supplier_and_invoice(con):
     m = ledger.get_movement(con, mid)
     assert m["invoice_no"] == "456-BC" and m["supplier_id"] == 1
     with pytest.raises(sqlite3.IntegrityError):  # schema backstop
-        con.execute("INSERT INTO movements(branch_id, drug_id, type, qty, moved_at, created_at, created_by) "
-                    "VALUES(1, 1, 'receipt', 1, 'x', 'x', 1)")
+        raw_insert(con, type="receipt", qty=1)
 
 
 def test_duplicate_invoice_refused_unless_reversed(con):

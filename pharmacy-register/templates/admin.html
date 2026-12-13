@@ -16,24 +16,30 @@
   <label>الاسم التجاري<input name="trade_name" required value="{{ edit.trade_name if edit else '' }}"></label></div>
   <div class="row"><label>المادة الفعالة<input name="ingredient" value="{{ edit.ingredient if edit else '' }}"></label>
   <label>التركيز<input name="strength" value="{{ edit.strength if edit else '' }}"></label></div>
-  <div class="row"><label>الوحدة<input name="unit" list="units" value="{{ edit.unit if edit else 'علبة' }}"></label>
-  <label>الجدول / التصنيف<input name="schedule" value="{{ edit.schedule if edit else '' }}"></label>
-  <label>حد الطلب<input name="min_stock" inputmode="numeric" value="{{ edit.min_stock if edit else 0 }}"></label></div>
-  <datalist id="units"><option>علبة</option><option>شريط</option><option>أمبول</option><option>زجاجة</option><option>قرص</option></datalist>
+  <fieldset><legend>العبوة</legend>
+  <div class="row"><label>الوحدة الكبرى<input name="main_unit" list="units" value="{{ edit.main_unit if edit else 'علبة' }}"></label>
+  <label>الوحدة الصغرى<input name="sub_unit" list="units" value="{{ edit.sub_unit if edit else 'شريط' }}"></label></div>
+  <div class="row"><label>كم وحدة صغرى في الكبرى (1 = لا توجد وحدة صغرى)<input name="sub_per_main" inputmode="numeric" required value="{{ edit.sub_per_main if edit else 1 }}" {{ 'readonly' if edit and edit_locked }}></label>
+  <label>كم قرص في الوحدة الصغرى (للعلم فقط)<input name="tabs_per_sub" inputmode="numeric" required value="{{ edit.tabs_per_sub if edit else 1 }}"></label></div>
+  {% if edit and edit_locked %}<p class="hint">عدد الوحدات الصغرى في الكبرى مقفول لأن الصنف له حركات. لتغييره: أوقف الصنف وأنشئ صنفًا جديدًا بكود جديد.</p>{% endif %}
+  </fieldset>
+  <div class="row"><label>الجدول / التصنيف<input name="schedule" value="{{ edit.schedule if edit else '' }}"></label>
+  <label>حد الطلب (بالوحدة الكبرى)<input name="min_stock" inputmode="numeric" value="{{ edit.min_stock if edit else 0 }}"></label></div>
+  <datalist id="units"><option>علبة</option><option>شريط</option><option>أمبول</option><option>زجاجة</option><option>فيال</option><option>كيس</option></datalist>
   {% if edit %}<label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if edit.active }}> مفعّل (إلغاء التفعيل يخفيه من البيع ولا يحذفه)</label>{% endif %}
   <button class="btn primary">حفظ</button> {% if edit %}<a href="{{ url_for('main.admin_drugs') }}">إلغاء</a>{% endif %}
 </form>
 <form method="post" action="{{ url_for('main.admin_drug_import') }}" enctype="multipart/form-data" class="card form" data-once>
   {{ csrf_field() }}<h2>استيراد من Excel</h2>
-  <p class="hint">نزّل القالب، املأه، ثم ارفعه. الأصناف الموجودة (نفس الكود) يتم تحديث بياناتها. الرصيد الافتتاحي يُسجَّل فقط لصنف ليس له أي حركة في ذلك الفرع.</p>
+  <p class="hint">نزّل القالب، املأه، ثم ارفعه. الرصيد الافتتاحي في عمودين لكل فرع: وحدات كبرى ووحدات صغرى. الأصناف الموجودة (نفس الكود) يتم تحديث بياناتها. الرصيد الافتتاحي يُسجَّل فقط لصنف ليس له أي حركة في ذلك الفرع.</p>
   <a class="btn" href="{{ url_for('main.admin_drug_template') }}">تنزيل القالب</a>
   <label>ملف .xlsx<input type="file" name="file" accept=".xlsx" required></label>
   <button class="btn primary">استيراد</button>
 </form>
 </div>
 <div class="table-wrap"><table class="grid">
-<thead><tr><th>الكود</th><th>الاسم</th><th>المادة الفعالة</th><th>التركيز</th><th>الوحدة</th><th>الجدول</th><th class="num">حد الطلب</th><th>الحالة</th><th></th></tr></thead>
-<tbody>{% for d in drugs %}<tr class="{{ 'inactive' if not d.active }}"><td>{{ d.code }}</td><td>{{ d.trade_name }}</td><td>{{ d.ingredient }}</td><td>{{ d.strength }}</td><td>{{ d.unit }}</td><td>{{ d.schedule }}</td><td class="num">{{ d.min_stock }}</td><td>{{ 'مفعّل' if d.active else 'موقوف' }}</td><td><a href="{{ url_for('main.admin_drugs', edit=d.id) }}">تعديل</a></td></tr>{% endfor %}</tbody>
+<thead><tr><th>الكود</th><th>الاسم</th><th>المادة الفعالة</th><th>التركيز</th><th>العبوة</th><th>الجدول</th><th class="num">حد الطلب</th><th>الحالة</th><th></th></tr></thead>
+<tbody>{% for d in drugs %}<tr class="{{ 'inactive' if not d.active }}"><td>{{ d.code }}</td><td>{{ d.trade_name }}</td><td>{{ d.ingredient }}</td><td>{{ d.strength }}</td><td>{% if d.sub_per_main > 1 %}{{ d.main_unit }} = {{ d.sub_per_main }} {{ d.sub_unit }} × {{ d.tabs_per_sub }} قرص{% else %}{{ d.main_unit }}{% endif %}</td><td>{{ d.schedule }}</td><td class="num">{{ d.min_stock }}</td><td>{{ 'مفعّل' if d.active else 'موقوف' }}</td><td><a href="{{ url_for('main.admin_drugs', edit=d.id) }}">تعديل</a></td></tr>{% endfor %}</tbody>
 </table></div>
 
 {% elif section == 'users' %}

@@ -5,7 +5,7 @@ import pytest
 
 import db
 import ledger
-from conftest import FIXED_NOW, NID, opening, receipt_data, sale_data, user
+from conftest import FIXED_NOW, NID, opening, raw_insert, receipt_data, sale_data, user
 from ledger import LedgerError
 
 
@@ -19,7 +19,7 @@ def test_balance_arithmetic_all_types(con):
     ledger.transfer(con, adm, 1, 2, 1, "10")
     assert ledger.balance(con, 1, 1) == 100 + 20 - 5 + 2 - 3 - 10
     assert ledger.balance(con, 2, 1) == 10
-    ledger.stocktake(con, ph, 1, [(1, 104, "101", "كسر")])
+    ledger.stocktake(con, ph, 1, [(1, 104, "101", "", "كسر")])
     assert ledger.balance(con, 1, 1) == 101
     # balance is literally the sum of the ledger
     assert con.execute("SELECT SUM(qty) FROM movements WHERE branch_id=1 AND drug_id=1").fetchone()[0] == 101
@@ -35,8 +35,7 @@ def test_oversell_refused(con):
         ledger.post(con, user(con, "sellerB"), 2, "sale", sale_data(qty=1))
     # trigger backstop even if application code is bypassed
     with pytest.raises(sqlite3.DatabaseError, match="negative"):
-        con.execute("INSERT INTO movements(branch_id, drug_id, type, qty, moved_at, created_at, created_by) "
-                    "VALUES(1, 1, 'sale', -4, 'x', 'x', 1)")
+        raw_insert(con, type="adjustment", qty=-4)
 
 
 def test_movements_immutable(con):
@@ -84,8 +83,7 @@ def test_reversal_cannot_make_negative(con):
 def test_bad_reversal_blocked_by_trigger(con):
     mid, _ = opening(con, 1, 1, 5)
     with pytest.raises(sqlite3.DatabaseError, match="invalid reversal"):
-        con.execute("INSERT INTO movements(branch_id, drug_id, type, qty, moved_at, created_at, created_by, "
-                    "reversal_of) VALUES(1, 1, 'reversal', -3, 'x', 'x', 1, ?)", (mid,))
+        raw_insert(con, type="reversal", qty=-3, reversal_of=mid)
 
 
 def test_stocktake_adjustments_and_reasons(con):
@@ -93,16 +91,16 @@ def test_stocktake_adjustments_and_reasons(con):
     opening(con, 1, 1, 10)
     opening(con, 1, 2, 4)
     with pytest.raises(LedgerError, match="السبب"):
-        ledger.stocktake(con, ph, 1, [(1, 10, "8", "")])
+        ledger.stocktake(con, ph, 1, [(1, 10, "8", "", "")])
     with pytest.raises(LedgerError, match="تغيّر رصيد"):
-        ledger.stocktake(con, ph, 1, [(1, 9, "8", "x")])  # stale system qty
-    st = ledger.stocktake(con, ph, 1, [(1, 10, "8", "كسر"), (2, 4, "4", ""), (2, 4, "", "")])
+        ledger.stocktake(con, ph, 1, [(1, 9, "8", "", "x")])  # stale system qty
+    st = ledger.stocktake(con, ph, 1, [(1, 10, "8", "", "كسر"), (2, 4, "4", "", ""), (2, 4, "", "", "")])
     assert ledger.balance(con, 1, 1) == 8 and ledger.balance(con, 1, 2) == 4
     lines = con.execute("SELECT * FROM stocktake_lines WHERE stocktake_id=? ORDER BY drug_id", (st,)).fetchall()
     assert [(l["system_qty"], l["counted_qty"], l["diff"]) for l in lines] == [(10, 8, -2), (4, 4, 0)]
     adj = con.execute("SELECT * FROM movements WHERE type='adjustment'").fetchall()
     assert len(adj) == 1 and adj[0]["qty"] == -2 and adj[0]["stocktake_id"] == st
-    ledger.stocktake(con, ph, 1, [(1, 8, "١٢", "زيادة وُجدت")])  # Arabic digits
+    ledger.stocktake(con, ph, 1, [(1, 8, "١٢", "", "زيادة وُجدت")])  # Arabic digits
     assert ledger.balance(con, 1, 1) == 12
     with pytest.raises(sqlite3.DatabaseError):
         con.execute("UPDATE stocktake_lines SET counted_qty=0")

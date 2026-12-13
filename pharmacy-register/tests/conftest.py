@@ -32,8 +32,11 @@ def app(tmp_path):
     for u, role, b in [("admin", "admin", None), ("pharmA", "pharmacist", 1), ("sellerA", "seller", 1),
                        ("pharmB", "pharmacist", 2), ("sellerB", "seller", 2)]:
         create_user(con, u, u + " الاسم", "secret123", role, b)
-    con.execute("INSERT INTO drugs(id, code, trade_name, strength, unit, min_stock) VALUES"
-                "(1, '101', 'ترامادول', '50mg', 'شريط', 5), (2, '102', 'بريجابالين', '150mg', 'علبة', 2)")
+    # drugs 1 and 2 have no sub unit (sub_per_main = 1); drug 3 is a 3-strip box of 7-tablet strips
+    con.execute("INSERT INTO drugs(id, code, trade_name, strength, main_unit, sub_per_main, min_stock) VALUES"
+                "(1, '101', 'ترامادول', '50mg', 'علبة', 1, 5), (2, '102', 'بريجابالين', '150mg', 'علبة', 1, 2)")
+    con.execute("INSERT INTO drugs(id, code, trade_name, strength, main_unit, sub_unit, sub_per_main, tabs_per_sub,"
+                " min_stock) VALUES(3, '103', 'ليريكا', '75mg', 'علبة', 'شريط', 3, 7, 1)")
     con.execute("INSERT INTO suppliers(id, name) VALUES(1, 'المتحدة'), (2, 'ابن سينا')")
     con.close()
     return app
@@ -98,3 +101,13 @@ class Client:
 @pytest.fixture
 def login(app):
     return lambda username=None: Client(app, username)
+
+
+def raw_insert(con, **f):
+    """Bypass ledger.py (to prove the DB-level guards). Fills the pack snapshot for a 1-unit drug."""
+    q = f.get("qty", 1)
+    row = dict(branch_id=1, drug_id=1, type="opening", qty=q, moved_at="x", created_at="x", created_by=1,
+               spm=1, unit_main="علبة", unit_sub="", entry_main=abs(q), entry_sub=0)
+    row.update(f)
+    return con.execute(f"INSERT INTO movements({','.join(row)}) VALUES({','.join('?' * len(row))})",
+                       list(row.values()))

@@ -45,9 +45,12 @@ CREATE TABLE IF NOT EXISTS drugs(
   trade_name TEXT NOT NULL,
   ingredient TEXT NOT NULL DEFAULT '',
   strength TEXT NOT NULL DEFAULT '',
-  unit TEXT NOT NULL DEFAULT 'علبة',
+  main_unit TEXT NOT NULL DEFAULT 'علبة',          -- purchases are always in the main unit
+  sub_unit TEXT NOT NULL DEFAULT 'شريط',
+  sub_per_main INTEGER NOT NULL DEFAULT 1 CHECK(sub_per_main >= 1),  -- 1 = no sub unit (ampoules)
+  tabs_per_sub INTEGER NOT NULL DEFAULT 1 CHECK(tabs_per_sub >= 1),  -- informational only
   schedule TEXT NOT NULL DEFAULT '',
-  min_stock INTEGER NOT NULL DEFAULT 0,
+  min_stock INTEGER NOT NULL DEFAULT 0,           -- in MAIN units
   active INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS suppliers(
@@ -70,7 +73,12 @@ CREATE TABLE IF NOT EXISTS movements(
   drug_id INTEGER NOT NULL REFERENCES drugs(id),
   type TEXT NOT NULL CHECK(type IN ('opening','receipt','sale','return','transfer_out',
                                     'transfer_in','adjustment','disposal','reversal')),
-  qty INTEGER NOT NULL CHECK(qty <> 0),
+  qty INTEGER NOT NULL CHECK(qty <> 0),    -- signed, in SUB units
+  spm INTEGER NOT NULL CHECK(spm >= 1),      -- snapshot of drugs.sub_per_main
+  unit_main TEXT NOT NULL,                   -- snapshot of unit names
+  unit_sub TEXT NOT NULL DEFAULT '',
+  entry_main INTEGER NOT NULL CHECK(entry_main >= 0),   -- what the user typed
+  entry_sub INTEGER NOT NULL CHECK(entry_sub >= 0),
   moved_at TEXT NOT NULL,          -- business date-time (Cairo)
   created_at TEXT NOT NULL,        -- real entry time, server clock (Cairo)
   created_by INTEGER NOT NULL REFERENCES users(id),
@@ -82,6 +90,9 @@ CREATE TABLE IF NOT EXISTS movements(
   customer_name TEXT, customer_phone TEXT, national_id TEXT, governorate TEXT,
   address TEXT, doctor_name TEXT, rx_date TEXT, rx_image TEXT,
   supplier_id INTEGER REFERENCES suppliers(id), invoice_no TEXT, batch_no TEXT, expiry_date TEXT,
+  CHECK (abs(qty) = entry_main * spm + entry_sub),
+  CHECK (spm > 1 OR entry_sub = 0),
+  CHECK (type <> 'receipt' OR entry_sub = 0),
   CHECK (type <> 'receipt' OR (supplier_id IS NOT NULL AND length(trim(invoice_no)) > 0)),
   CHECK (type <> 'sale' OR (length(trim(doctor_name)) > 0 AND rx_date IS NOT NULL))
 );
@@ -101,6 +112,10 @@ CREATE TRIGGER IF NOT EXISTS movements_no_negative BEFORE INSERT ON movements
 WHEN NEW.qty < 0 AND (SELECT COALESCE(SUM(qty),0) FROM movements
      WHERE branch_id = NEW.branch_id AND drug_id = NEW.drug_id) + NEW.qty < 0
 BEGIN SELECT RAISE(ABORT, 'negative balance'); END;
+-- The pack-size snapshot must match the drug master.
+CREATE TRIGGER IF NOT EXISTS movements_pack_snapshot BEFORE INSERT ON movements
+WHEN NEW.spm IS NOT (SELECT sub_per_main FROM drugs WHERE id = NEW.drug_id)
+BEGIN SELECT RAISE(ABORT, 'pack size snapshot mismatch'); END;
 -- A reversal must exactly cancel a non-reversal movement of the same branch/drug.
 CREATE TRIGGER IF NOT EXISTS movements_reversal_check BEFORE INSERT ON movements
 WHEN NEW.reversal_of IS NOT NULL
@@ -119,6 +134,12 @@ CREATE TABLE IF NOT EXISTS stocktake_lines(
   movement_id INTEGER REFERENCES movements(id),
   CHECK (diff = 0 OR length(trim(reason)) > 0)
 );
+-- Pack size is frozen once a drug has any ledger history.
+CREATE TRIGGER IF NOT EXISTS drugs_pack_locked BEFORE UPDATE OF sub_per_main ON drugs
+WHEN NEW.sub_per_main <> OLD.sub_per_main AND (
+  EXISTS(SELECT 1 FROM movements WHERE drug_id = OLD.id) OR
+  EXISTS(SELECT 1 FROM stocktake_lines WHERE drug_id = OLD.id))
+BEGIN SELECT RAISE(ABORT, 'pack size locked: drug has movements'); END;
 CREATE TRIGGER IF NOT EXISTS stocktakes_no_update BEFORE UPDATE ON stocktakes
 BEGIN SELECT RAISE(ABORT, 'stocktakes are immutable'); END;
 CREATE TRIGGER IF NOT EXISTS stocktakes_no_delete BEFORE DELETE ON stocktakes

@@ -17,7 +17,7 @@
   <label for="drug-search">الصنف</label>
   <input id="drug-search" type="search" class="search" placeholder="اكتب اسم الصنف أو الكود أو المادة الفعالة" autocomplete="off">
   <input type="hidden" name="drug_id" value="{{ selected or '' }}" required>
-  <div class="picked" hidden><span class="pname"></span> <span class="pbal">الرصيد: <b data-balance></b></span>
+  <div class="picked" hidden><span class="pname"></span> <span class="pbal">الرصيد: <b data-balance></b></span> <small class="ppack"></small>
     <button type="button" class="link change">تغيير</button></div>
   <div class="options" role="listbox"></div>
   <script type="application/json" class="drugs-data">{{ drugs|tojson }}</script>
@@ -37,8 +37,8 @@
   {% if show_branch %}<td>{{ m.branch_name }}</td>{% endif %}
   {% if show_drug %}<td>{{ m.trade_name }} <small>{{ m.strength }}</small></td>{% endif %}
   <td>{{ TYPE_LABELS[m.type] }}{% if m.reversal_of %} <small>لحركة #{{ m.reversal_of }}</small>{% endif %}</td>
-  <td class="num {{ 'in' if m.qty > 0 else 'out' }}">{{ '+' if m.qty > 0 }}{{ m.qty }}</td>
-  {% if running %}<td class="num"><b>{{ item[1] }}</b></td>{% endif %}
+  <td class="num {{ 'in' if m.qty > 0 else 'out' }}">{{ '+' if m.qty > 0 else '-' }}{{ entered(m) }}</td>
+  {% if running %}<td class="num"><b>{{ mfmt(m, item[1]) }}</b></td>{% endif %}
   <td class="desc">
     {% if m.type == 'sale' or m.type == 'return' %}{{ m.customer_name }} <span class="nowrap">{{ m.customer_phone or '' }}</span>
       {% if m.national_id %}<br><small>ق: {{ m.national_id }} · {{ m.governorate or '' }}</small>{% endif %}

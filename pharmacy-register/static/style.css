@@ -145,3 +145,19 @@ td.actions { white-space: nowrap; }
 .grid.mid td { vertical-align: middle; }
 @media (max-width: 600px) { .hide-sm { display: none; } }
 .grid td.desc { min-width: 190px; }
+.qty-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; }
+.qty-row label.qty { margin-bottom: 8px; }
+.unit-toggle { display: flex; margin-bottom: 8px; border: 1px solid var(--pri); border-radius: 10px; overflow: hidden; }
+.unit-toggle label { margin: 0; }
+.unit-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.unit-toggle span { display: block; min-width: 84px; padding: 11px 16px; text-align: center; font-size: 1.1rem; cursor: pointer; background: #fff; color: var(--pri); }
+.unit-toggle input:checked + span { background: var(--pri); color: #fff; }
+.unit-toggle input:focus-visible + span { outline: 3px solid rgba(11, 110, 79, .35); }
+label.qty small { display: block; font-weight: normal; color: var(--muted); }
+.ppack { color: var(--muted); }
+td.counts { white-space: nowrap; }
+label.cnt { display: inline-block; margin: 0 0 0 6px; font-weight: normal; text-align: center; }
+label.cnt small { display: block; font-size: .78rem; }
+.grid input.count { max-width: 64px; }
+td.pack { font-size: .88rem; white-space: nowrap; }
+.stats small { display: block; color: var(--muted); }

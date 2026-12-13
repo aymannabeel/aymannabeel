@@ -5,11 +5,15 @@
 <form method="post" enctype="multipart/form-data" class="card form" data-once data-sale data-branch="{{ branch_id }}">
   {{ csrf_field() }}<input type="hidden" name="nonce" value="{{ nonce }}"><input type="hidden" name="branch_id" value="{{ branch_id }}">
   {{ drug_picker(drugs, branch_id, form.get('drug_id')) }}
-  <div class="row">
+  <div class="qty-row">
     <label class="qty">الكمية
       <span class="stepper"><button type="button" data-step="-1" aria-label="أقل">−</button>
       <input name="qty" inputmode="numeric" value="{{ form.get('qty', '1') }}" required autocomplete="off">
       <button type="button" data-step="1" aria-label="أكثر">+</button></span></label>
+    <div class="unit-toggle" data-unit-toggle role="radiogroup" aria-label="الوحدة">
+      <label><input type="radio" name="unit" value="main" {{ 'checked' if form.get('unit', 'main') != 'sub' }}><span data-name="main">علبة</span></label>
+      <label><input type="radio" name="unit" value="sub" {{ 'checked' if form.get('unit') == 'sub' }}><span data-name="sub">شريط</span></label>
+    </div>
   </div>
   <fieldset><legend>بيانات العميل</legend>
   <div class="row">
@@ -58,7 +62,7 @@
   <td>{{ m.id }}</td>
   <td class="nowrap">{{ m.moved_at[11:16] }}{% if m.moved_at[:10] != m.created_at[:10] %}<br><small><bdi dir="ltr">{{ m.moved_at[:10] }}</bdi></small>{% endif %}{% if m.is_late %} <span class="tag late">متأخر</span>{% endif %}</td>
   <td>{{ m.trade_name }} <small>{{ m.strength }}</small></td>
-  <td class="num">{{ -m.qty }}</td>
+  <td class="num">{{ entered(m) }}</td>
   <td>{{ m.customer_name }}<br><small class="nowrap">{{ m.customer_phone }}</small></td>
   <td class="hide-sm">{{ m.user_name }}</td>
   <td>{% if m.rx_image and not m.rx_deleted_at %}<a href="{{ url_for('main.rx_image', mid=m.id) }}" target="_blank" rel="noopener"><img class="thumb" src="{{ url_for('main.rx_image', mid=m.id) }}" alt="روشتة"></a>{% endif %}

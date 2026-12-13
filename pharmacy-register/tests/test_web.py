@@ -80,7 +80,7 @@ def test_branch_isolation(app, login, con):
         page = c.get("/stock").data.decode()
         assert "فرع ب" not in page.split("<main>")[1]
         # API without branch param uses own branch
-        assert c.get("/api/balance?drug_id=1").json == {"balance": 10}
+        assert c.get("/api/balance?drug_id=1").json == {"balance": 10, "text": "10 علبة"}
         assert c.get("/api/customer?phone=" + PHONE).json["found"] is False
     p = login("pharmA")
     assert "عميل ب" not in p.get("/reports?from=2026-01-01").data.decode()
@@ -182,7 +182,7 @@ def test_excel_exports(app, login, con):
     s1, _ = ledger.post(con, ph, 1, "sale", sale_data(qty=2, doctor_name="د. سامي"), rx_image="abc.jpg")
     s2, _ = ledger.post(con, ph, 1, "sale", sale_data(qty=1, moved_at="2026-12-13T08:00"))
     ledger.reverse(con, ph, s1, "خطأ", 1)
-    ledger.stocktake(con, ph, 1, [(1, 24, "23", "كسر")])
+    ledger.stocktake(con, ph, 1, [(1, 24, "23", "", "كسر")])
     opening(con, 2, 2, 4)
     p = login("pharmA")
     r = p.get("/reports/export/sales?from=2026-12-01&to=2026-12-31")
@@ -199,12 +199,14 @@ def test_excel_exports(app, login, con):
     assert first["الكمية"] == 2 and first["الرقم القومي"] == NID and first["ملغاة (معكوسة)"] == "نعم"
     assert first["صورة روشتة"] == "نعم" and data[0]["صورة روشتة"] == "لا" and first["الطبيب"] == "د. سامي"
     assert ws.freeze_panes == f"A{head_i + 2}"
-    assert rows[-1][6] == 1  # total excludes reversed sale
+    assert first["الوحدة"] == "علبة" and first["الكمية بالوحدة الصغرى"] == 2
+    assert rows[-1][8] == 1  # total (sub units) excludes reversed sale
 
     r = p.get("/reports/export/register?from=2026-12-01&to=2026-12-31&drug_id=1")
     ws, rows = _sheet_rows(r.data)
-    assert rows[-1][2] == "رصيد آخر المدة" and rows[-1][6] == ledger.balance(con, 1, 1) == 23
-    assert any(r[2] == "تسوية جرد" and r[5] == 1 for r in rows)
+    assert rows[-1][2] == "رصيد آخر المدة" and rows[-1][8] == ledger.balance(con, 1, 1) == 23
+    assert rows[-1][7] == "23 علبة"
+    assert any(r[2] == "تسوية جرد" and r[6] == 1 and r[4] == "-1 علبة" for r in rows)
 
     r = p.get("/reports/export/stock")
     ws, rows = _sheet_rows(r.data)
@@ -213,12 +215,12 @@ def test_excel_exports(app, login, con):
 
     r = p.get("/reports/export/stocktake")
     ws, rows = _sheet_rows(r.data)
-    assert any(r[5] == "ترامادول" and r[8] == -1 and r[9] == "كسر" for r in rows)
+    assert any(r[5] == "ترامادول" and r[8] == "-1 علبة" and r[9] == -1 and r[10] == "كسر" for r in rows)
 
     a = login("admin")
     ws, rows = _sheet_rows(a.get("/reports/export/stock?branch=all").data)
     hdr = next(x for x in rows if x[0] == "كود")
-    assert "فرع أ" in hdr and "فرع ب" in hdr and "الإجمالي" in hdr
+    assert "فرع أ: وحدات كبرى" in hdr and "فرع ب: الإجمالي بالوحدة الصغرى" in hdr and "الإجمالي: وحدات كبرى" in hdr
     wb = load_workbook(io.BytesIO(a.post("/admin/backup/excel").data))
     assert {"movements", "audit_log", "users"} <= set(wb.sheetnames)
     assert "password_hash" not in str([c.value for c in wb["users"][5]])
@@ -232,7 +234,7 @@ def test_backup_download(app, login, con, tmp_path):
     assert r.status_code == 200 and "pharmacy-backup-2026-12-13" in r.headers["Content-Disposition"]
     p = tmp_path / "b.sqlite3"
     p.write_bytes(r.data)
-    assert sqlite3.connect(p).execute("SELECT COUNT(*) FROM drugs").fetchone()[0] == 2
+    assert sqlite3.connect(p).execute("SELECT COUNT(*) FROM drugs").fetchone()[0] == 3
     assert db.get_setting(con, "last_backup_download").startswith("2026-12-13")
     assert "آخر نسخة احتياطية تم تنزيلها منذ 0 يوم" in a.get("/stock").data.decode()
 
@@ -254,21 +256,45 @@ def test_drug_import(app, login, con):
     a = login("admin")
     wb = load_workbook(io.BytesIO(a.get("/admin/drugs/template").data))
     ws = wb.active
-    assert ws.cell(1, 8).value == "رصيد افتتاحي - فرع أ"
-    ws.delete_rows(2)
-    ws.append(["201", "كلونازيبام", "Clonazepam", "2mg", "شريط", "جدول 2", 3, 15, 0])
-    ws.append([102, "بريجابالين معدل", "Pregabalin", "150mg", "علبة", "", 2, 9, 9])
+    heads = [c.value for c in ws[1]]
+    assert heads[4:8] == ["الوحدة الكبرى", "الوحدة الصغرى", "عدد الوحدات الصغرى في الكبرى",
+                          "عدد الأقراص في الوحدة الصغرى"]
+    assert heads[10:] == ["رصيد افتتاحي بالوحدة الكبرى - فرع أ", "رصيد افتتاحي بالوحدة الصغرى - فرع أ",
+                          "رصيد افتتاحي بالوحدة الكبرى - فرع ب", "رصيد افتتاحي بالوحدة الصغرى - فرع ب"]
+    ws.delete_rows(2, 2)
+    ws.append(["201", "كلونازيبام", "Clonazepam", "2mg", "علبة", "شريط", 3, 10, "جدول 2", 3, 5, 1, 0, 0])
+    ws.append([102, "بريجابالين معدل", "Pregabalin", "150mg", "أمبول", "", 1, 1, "", 2, 0, 0, 9, 0])
     buf = io.BytesIO()
     wb.save(buf)
     r = a.post("/admin/drugs/import", {"file": (io.BytesIO(buf.getvalue()), "d.xlsx")},
                content_type="multipart/form-data", follow_redirects=True)
-    assert "أصناف جديدة 1، محدّثة 1، أرصدة افتتاحية 3" in r.data.decode()
-    new = con.execute("SELECT id FROM drugs WHERE code='201'").fetchone()[0]
-    assert ledger.balance(con, 1, new) == 15 and ledger.balance(con, 2, 2) == 9
-    assert con.execute("SELECT trade_name FROM drugs WHERE code='102'").fetchone()[0] == "بريجابالين معدل"
+    assert "أصناف جديدة 1، محدّثة 1، أرصدة افتتاحية 2" in r.data.decode()
+    d = con.execute("SELECT * FROM drugs WHERE code='201'").fetchone()
+    assert (d["main_unit"], d["sub_unit"], d["sub_per_main"], d["tabs_per_sub"], d["min_stock"]) == ("علبة", "شريط", 3, 10, 3)
+    assert ledger.balance(con, 1, d["id"]) == 5 * 3 + 1 and ledger.balance(con, 2, 2) == 9
+    op = con.execute("SELECT * FROM movements WHERE drug_id=? AND type='opening'", (d["id"],)).fetchone()
+    assert (op["entry_main"], op["entry_sub"], op["spm"]) == (5, 1, 3)
+    assert con.execute("SELECT trade_name, main_unit FROM drugs WHERE code='102'").fetchone()[:] == ("بريجابالين معدل", "أمبول")
     # re-import does not double the opening balance
     a.post("/admin/drugs/import", {"file": (io.BytesIO(buf.getvalue()), "d.xlsx")}, content_type="multipart/form-data")
-    assert ledger.balance(con, 1, new) == 15
+    assert ledger.balance(con, 1, d["id"]) == 16
+    # changing the pack size of a drug with movements is refused, whole file rolled back
+    ws.cell(2, 7).value = 2
+    ws.cell(2, 2).value = "اسم جديد"
+    buf3 = io.BytesIO()
+    wb.save(buf3)
+    r = a.post("/admin/drugs/import", {"file": (io.BytesIO(buf3.getvalue()), "d.xlsx")},
+               content_type="multipart/form-data", follow_redirects=True)
+    assert "أوقف الصنف وأنشئ صنفًا جديدًا" in r.data.decode()
+    assert con.execute("SELECT trade_name, sub_per_main FROM drugs WHERE code='201'").fetchone()[:] == ("كلونازيبام", 3)
+    # a sub-unit opening for a drug without sub unit is refused
+    ws.cell(2, 7).value = 3
+    ws.cell(3, 14).value = 2
+    buf4 = io.BytesIO()
+    wb.save(buf4)
+    r = a.post("/admin/drugs/import", {"file": (io.BytesIO(buf4.getvalue()), "d.xlsx")},
+               content_type="multipart/form-data", follow_redirects=True)
+    assert "ليس له وحدة صغرى" in r.data.decode()
     bad = Workbook()
     bad.active.append(["x", "y"])
     buf2 = io.BytesIO()
@@ -281,9 +307,9 @@ def test_drug_import(app, login, con):
 def test_stocktake_and_transfer_routes(app, login, con):
     opening(con, 1, 1, 10)
     p = login("pharmA")
-    r = p.post("/stocktake", {"count_1": "9", "sys_1": "10", "reason_1": ""})
+    r = p.post("/stocktake", {"count_main_1": "9", "sys_1": "10", "reason_1": ""})
     assert r.status_code == 400 and "السبب" in r.data.decode()
-    r = p.post("/stocktake", {"count_1": "9", "sys_1": "10", "reason_1": "كسر", "count_2": "", "sys_2": "0"})
+    r = p.post("/stocktake", {"count_main_1": "9", "sys_1": "10", "reason_1": "كسر", "count_main_2": "", "sys_2": "0"})
     assert r.status_code == 302 and ledger.balance(con, 1, 1) == 9
     st_id = int(r.headers["Location"].rsplit("/", 1)[1])
     assert login("pharmB").get(f"/stocktakes/{st_id}").status_code == 403

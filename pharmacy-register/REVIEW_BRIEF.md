@@ -15,13 +15,28 @@ Flask + openpyxl only, no CDN or build step.
 | `app.py` | factory, config, secret key, session/user loading, **CSRF**, security headers, `scope_branch()`, CLI `init-db` / `reset-password` |
 | `views.py` | routes; every stock/movement read or write is scoped through `scope_branch()` or an explicit branch check |
 | `templates/`, `static/` | Jinja templates, hand-written CSS and vanilla JS (client-side only, server re-validates) |
-| `tests/` | pytest (47 tests): `test_ledger.py`, `test_web.py`, `test_rx_suppliers.py` |
+| `tests/` | pytest (62 tests incl. parametrised cases): `test_ledger.py`, `test_web.py`, `test_rx_suppliers.py`, `test_units.py` |
 
 ## Invariants and where each one is enforced
 1. **Ledger is append-only.** `movements` triggers `movements_no_update` / `movements_no_delete`
    (`db.py` SCHEMA) RAISE(ABORT). No route issues UPDATE/DELETE on movements. Same for `stocktakes`,
    `stocktake_lines`, `audit_log`. Tests: `test_movements_immutable`, `test_stocktake_adjustments_and_reasons`.
 2. **Balance = SUM(qty)**, never stored: `ledger.balance()` / `ledger.balances()`. Test: `test_balance_arithmetic_all_types`.
+2b. **Pack sizes / units.** `movements.qty` (and every balance, stocktake qty and import opening) is an integer in
+   the drug's SUB unit (strip). Drug master: `main_unit` (default علبة), `sub_unit` (default شريط),
+   `sub_per_main` ≥ 1 (1 = no sub unit: ampoules, bottles), `tabs_per_sub` ≥ 1 (informational only: item card
+   and exports, never used in arithmetic). `min_stock` is in MAIN units (low when `balance <= min_stock*sub_per_main`).
+   Every movement snapshots `spm`, `unit_main`, `unit_sub`, `entry_main`, `entry_sub` (what the user typed).
+   Table CHECKs: `abs(qty) = entry_main*spm + entry_sub`, `spm > 1 OR entry_sub = 0`, receipts `entry_sub = 0`.
+   Trigger `movements_pack_snapshot` requires `spm` = the drug's current `sub_per_main`; trigger
+   `drugs_pack_locked` refuses changing `sub_per_main` once the drug has movements or stocktake lines. The admin
+   route (`views.admin_drugs`) and `exports.import_drugs` refuse it first with an Arabic message (deactivate and
+   create a new drug); names and `tabs_per_sub` stay editable. Entry parsing is in one place, `ledger.parse_entry`:
+   receipt = main units only; sale = quantity + unit toggle (main/sub, sub refused when spm = 1); return/disposal/
+   transfer/opening = main + sub. Oversell check is in sub units. Display uses one formatter each side:
+   `ledger.fmt_qty` (+ `dfmt`/`mfmt`/`entered_text`) and `fmtQty` in `static/app.js`, output "N علبة + M شريط",
+   zero parts omitted, "N علبة" only when spm = 1. Tests: `test_units.py` (all of the above, including direct
+   SQL attempts against the CHECKs/triggers).
 3. **No oversell / no negative stock.** `ledger._need_stock()` inside `db.immediate()` (`BEGIN IMMEDIATE`)
    in `post`, `transfer`, `reverse`; backstop trigger `movements_no_negative`. Tests: `test_oversell_refused`,
    `test_concurrent_devices_cannot_oversell` (4 threads/connections racing).
@@ -91,4 +106,11 @@ Flask + openpyxl only, no CDN or build step.
 - The duplicate-invoice rule is per drug: the same B-Connect invoice legitimately covers several drugs.
   It is not enforced by a UNIQUE index (reversed receipts must be re-enterable), only inside the write transaction.
 - Prescription age uses calendar days between `rx_date` and the sale's business date.
+- The client-side oversell alert on the sale screen (`app.js` submit guard, computed in sub units) was not
+  exercised in the browser: HTML5 `required` customer fields stop the submit first in a blank form. The
+  server-side refusal is covered by tests.
+- The schema changed in the units round with no migration: a database from the earlier version must be
+  recreated (README gives the commands). `CREATE TABLE IF NOT EXISTS` would otherwise silently keep the old tables.
+- Reversal and stocktake adjustment rows carry the drug's (locked) `spm`; stocktake adjustments store
+  `divmod(|diff|, spm)` as their entry fields.
 - No self-service password change for staff; the admin sets passwords.

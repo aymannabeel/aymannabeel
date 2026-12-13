@@ -38,8 +38,8 @@ def branch_name(branch_id):
 def drug_list(branch_id):
     bal = ledger.balances(get_db(), branch_id)
     return [dict(id=d["id"], code=d["code"], name=d["trade_name"], ingredient=d["ingredient"],
-                 strength=d["strength"], unit=d["unit"], min=d["min_stock"],
-                 balance=bal.get((branch_id, d["id"]), 0))
+                 strength=d["strength"], main=d["main_unit"], sub=d["sub_unit"], spm=d["sub_per_main"],
+                 tabs=d["tabs_per_sub"], min=d["min_stock"], balance=bal.get((branch_id, d["id"]), 0))
             for d in get_db().execute("SELECT * FROM drugs WHERE active=1 ORDER BY trade_name")]
 
 
@@ -66,7 +66,8 @@ def audit(action, details=""):
 
 @bp.app_context_processor
 def banners():
-    out = {"TYPE_LABELS": TYPE_LABELS, "banners": []}
+    out = {"TYPE_LABELS": TYPE_LABELS, "banners": [], "dfmt": ledger.dfmt, "mfmt": ledger.mfmt,
+           "entered": ledger.entered_text, "fmt_qty": ledger.fmt_qty}
     u = g.get("user")
     if not u:
         return out
@@ -164,8 +165,10 @@ def sale():
                 fname = storage.save_image(current_app.config["UPLOAD_DIR"], data)
             mid, bal = ledger.post(con, g.user, branch_id, "sale", request.form,
                                    request.form.get("nonce"), rx_image=fname)
-            d = con.execute("SELECT trade_name, unit FROM drugs WHERE id=?", (int(request.form["drug_id"]),)).fetchone()
-            flash(f"تم تسجيل البيع رقم {mid}: {d['trade_name']}. الرصيد الجديد: {bal} {d['unit']}", "ok")
+            m = ledger.get_movement(con, mid)
+            d = con.execute("SELECT * FROM drugs WHERE id=?", (m["drug_id"],)).fetchone()
+            flash(f"تم تسجيل البيع رقم {mid}: {ledger.entered_text(m)} {d['trade_name']}. "
+                  f"الرصيد الجديد: {ledger.dfmt(d, bal)}", "ok")
             return redirect(url_for("main.sale", branch=branch_id if g.user["role"] == "admin" else None))
         except BaseException as exc:
             if fname:
@@ -192,7 +195,11 @@ def sale():
 @login_required(*STAFF)
 def api_balance():
     branch_id = scope_branch(request.args.get("branch"))
-    return jsonify(balance=ledger.balance(get_db(), branch_id, request.args.get("drug_id", type=int)))
+    drug = get_db().execute("SELECT * FROM drugs WHERE id=?", (request.args.get("drug_id", type=int),)).fetchone()
+    if not drug:
+        abort(404)
+    bal = ledger.balance(get_db(), branch_id, drug["id"])
+    return jsonify(balance=bal, text=ledger.dfmt(drug, bal))
 
 
 @bp.route("/api/customer")
@@ -242,13 +249,17 @@ def ops():
         try:
             if op == "transfer":
                 to = int(ledger.digits(form.get("to_branch")) or 0)
-                ledger.transfer(con, g.user, branch_id, to, int(form.get("drug_id") or 0), form.get("qty"),
-                                form.get("notes", ""), form.get("nonce"))
-                bal = ledger.balance(con, branch_id, int(form["drug_id"]))
-                flash(f"تم التحويل إلى {branch_name(to)}. رصيد الفرع الآن: {bal}", "ok")
+                mid, _ = ledger.transfer(con, g.user, branch_id, to, int(form.get("drug_id") or 0),
+                                         form.get("qty"), form.get("qty_sub"), notes=form.get("notes", ""),
+                                         nonce=form.get("nonce"))
             else:
-                mid, bal = ledger.post(con, g.user, branch_id, op, form, form.get("nonce"))
-                flash(f"تم تسجيل {TYPE_LABELS[op]} رقم {mid}. الرصيد الجديد: {bal}", "ok")
+                mid, _ = ledger.post(con, g.user, branch_id, op, form, form.get("nonce"))
+            m = ledger.get_movement(con, mid)
+            d = con.execute("SELECT * FROM drugs WHERE id=?", (m["drug_id"],)).fetchone()
+            bal = ledger.balance(con, branch_id, d["id"])
+            where = f" إلى {branch_name(to)}" if op == "transfer" else ""
+            flash(f"تم تسجيل {TYPE_LABELS['transfer_out' if op == 'transfer' else op]} رقم {mid}{where}: "
+                  f"{ledger.entered_text(m)} {d['trade_name']}. الرصيد الجديد: {ledger.dfmt(d, bal)}", "ok")
             return redirect(url_for("main.ops", op=op, branch=branch_id if g.user["role"] == "admin" else None))
         except (LedgerError, ValueError) as exc:
             error = str(exc) if isinstance(exc, LedgerError) else "بيانات غير صحيحة"
@@ -276,7 +287,7 @@ def stock():
     rows = []
     for d in con.execute("SELECT * FROM drugs WHERE active=1 ORDER BY trade_name"):
         qs = [bal.get((b["id"], d["id"]), 0) for b in shown]
-        rows.append((d, qs, [q <= d["min_stock"] for q in qs]))
+        rows.append((d, qs, [q <= d["min_stock"] * d["sub_per_main"] for q in qs]))
     return render_template("stock.html", rows=rows, shown=shown, branch_id=branch_id, branches=branches(),
                            expiring=ledger.expiring(con, branch_id), today=db.now().date().isoformat())
 
@@ -317,9 +328,9 @@ def stocktake():
     branch_id = scope_branch(src.get("branch_id") or src.get("branch"))
     error = None
     if request.method == "POST":
-        lines = [(int(k.split("_")[1]), request.form.get(f"sys_{k.split('_')[1]}", "0"), v,
-                  request.form.get(f"reason_{k.split('_')[1]}", ""))
-                 for k, v in request.form.items() if k.startswith("count_") and k.split("_")[1].isdigit()]
+        ids = [int(k[4:]) for k in request.form if k.startswith("sys_") and k[4:].isdigit()]
+        lines = [(i, request.form.get(f"sys_{i}", "0"), request.form.get(f"count_main_{i}", ""),
+                  request.form.get(f"count_sub_{i}", ""), request.form.get(f"reason_{i}", "")) for i in ids]
         try:
             st = ledger.stocktake(con, g.user, branch_id, lines, request.form.get("notes", ""),
                                   request.form.get("nonce"))
@@ -352,7 +363,7 @@ def stocktake_view(st_id):
                         JOIN users u ON u.id=s.created_by WHERE s.id=?""", (st_id,)).fetchone() or abort(404)
     if g.user["role"] != "admin" and st["branch_id"] != g.user["branch_id"]:
         abort(403)
-    lines = con.execute("""SELECT l.*, d.code, d.trade_name FROM stocktake_lines l JOIN drugs d ON d.id=l.drug_id
+    lines = con.execute("""SELECT l.*, d.code, d.trade_name, d.sub_per_main, d.main_unit, d.sub_unit FROM stocktake_lines l JOIN drugs d ON d.id=l.drug_id
                            WHERE l.stocktake_id=? ORDER BY d.trade_name""", (st_id,)).fetchall()
     return render_template("stocktake_view.html", st=st, lines=lines)
 
@@ -449,29 +460,39 @@ def admin_drugs():
     con = get_db()
     if request.method == "POST":
         fm = request.form
-        vals = [fm.get(k, "").strip() for k in ("code", "trade_name", "ingredient", "strength", "unit", "schedule")]
+        keys = ("code", "trade_name", "ingredient", "strength", "main_unit", "sub_unit", "schedule")
+        v = {k: fm.get(k, "").strip() for k in keys}
+        v["main_unit"], v["sub_unit"] = v["main_unit"] or "علبة", v["sub_unit"] or "شريط"
         try:
-            min_stock = ledger.parse_qty(fm.get("min_stock") or "0", True)
-            if not vals[0] or not vals[1]:
+            v["min_stock"] = ledger.parse_qty(fm.get("min_stock") or "0", True)
+            v["sub_per_main"] = ledger.parse_qty(fm.get("sub_per_main") or "1")
+            v["tabs_per_sub"] = ledger.parse_qty(fm.get("tabs_per_sub") or "1")
+            if not v["code"] or not v["trade_name"]:
                 raise LedgerError("الكود والاسم التجاري مطلوبان")
-            active = 1 if fm.get("active") else 0
+            cols = list(v)
             if fm.get("id"):
-                con.execute("""UPDATE drugs SET code=?, trade_name=?, ingredient=?, strength=?, unit=?, schedule=?,
-                               min_stock=?, active=? WHERE id=?""", (*vals, min_stock, active, int(fm["id"])))
-                audit("drug_update", f"#{fm['id']} {vals[0]} {vals[1]} نشط={active}")
+                old = con.execute("SELECT * FROM drugs WHERE id=?", (int(fm["id"]),)).fetchone() or abort(404)
+                if old["sub_per_main"] != v["sub_per_main"] and exports.has_history(con, old["id"]):
+                    raise LedgerError(
+                        f"لا يمكن تغيير عدد {old['sub_unit']} في {old['main_unit']} ({old['sub_per_main']}) "
+                        "لأن الصنف له حركات مسجلة. أوقف هذا الصنف وأنشئ صنفًا جديدًا بكود جديد بالعبوة الصحيحة.")
+                v["active"] = 1 if fm.get("active") else 0
+                con.execute(f"UPDATE drugs SET {', '.join(c + '=?' for c in v)} WHERE id=?",
+                            (*v.values(), old["id"]))
+                audit("drug_update", f"#{old['id']} " + "، ".join(f"{k}={x}" for k, x in v.items()))
             else:
-                con.execute("""INSERT INTO drugs(code, trade_name, ingredient, strength, unit, schedule, min_stock)
-                               VALUES(?,?,?,?,?,?,?)""", (*vals, min_stock))
-                audit("drug_create", f"{vals[0]} {vals[1]}")
+                con.execute(f"INSERT INTO drugs({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})",
+                            tuple(v.values()))
+                audit("drug_create", "، ".join(f"{k}={x}" for k, x in v.items()))
             flash("تم حفظ الصنف", "ok")
         except LedgerError as exc:
             flash(str(exc), "error")
-        except Exception:
+        except sqlite3.IntegrityError:
             flash("الكود مستخدم لصنف آخر", "error")
         return redirect(url_for("main.admin_drugs"))
     edit = con.execute("SELECT * FROM drugs WHERE id=?", (request.args.get("edit", type=int),)).fetchone()
     return admin_page("drugs", drugs=con.execute("SELECT * FROM drugs ORDER BY active DESC, trade_name").fetchall(),
-                      edit=edit)
+                      edit=edit, edit_locked=bool(edit) and exports.has_history(con, edit["id"]))
 
 
 @bp.route("/admin/drugs/template")
