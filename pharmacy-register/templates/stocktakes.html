@@ -1,0 +1,12 @@
+{% extends 'base.html' %}{% from '_macros.html' import branch_switch with context %}
+{% block title %}سجل الجرد{% endblock %}
+{% block content %}
+<div class="head-row"><h1>سجل الجرد</h1>{{ branch_switch('main.stocktakes', branches, branch_id, allow_all=True) }}
+<a class="btn small" href="{{ url_for('main.stocktake') }}">جرد جديد</a></div>
+<div class="table-wrap"><table class="grid">
+<thead><tr><th>#</th><th>التاريخ</th><th>الفرع</th><th>بواسطة</th><th class="num">أصناف</th><th class="num">فروقات</th><th></th></tr></thead>
+<tbody>{% for s in rows %}
+<tr><td>{{ s.id }}</td><td><bdi dir="ltr">{{ s.taken_at[:16] }}</bdi></td><td>{{ s.bname }}</td><td>{{ s.full_name }}</td><td class="num">{{ s.n }}</td><td class="num">{{ s.ndiff or 0 }}</td>
+<td><a href="{{ url_for('main.stocktake_view', st_id=s.id) }}">عرض</a> · <a href="{{ url_for('main.export', kind='stocktake', stocktake_id=s.id, branch=s.branch_id if g.user.role == 'admin' else None) }}">Excel</a></td></tr>
+{% else %}<tr><td colspan="7" class="empty">لا يوجد جرد سابق</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends 'base.html' %}{% from '_macros.html' import branch_switch with context %}
+{% block title %}الأرصدة{% endblock %}
+{% block content %}
+<div class="head-row"><h1>الأرصدة</h1>{{ branch_switch('main.stock', branches, branch_id, allow_all=True) }}</div>
+<input type="search" class="search filter" placeholder="بحث في الأصناف…" data-filter="#stock-table">
+<div class="table-wrap"><table class="grid mid" id="stock-table">
+<thead><tr><th>الصنف</th><th>الوحدة</th>{% for b in shown %}<th class="num">{{ b.name }}</th>{% endfor %}{% if shown|length > 1 %}<th class="num">الإجمالي</th>{% endif %}<th class="num">حد الطلب</th></tr></thead>
+<tbody>
+{% for d, qs, lows in rows %}
+<tr class="{{ 'low' if true in lows }}">
+  <td><b>{{ d.trade_name }}</b> <small>{{ d.strength }}</small><br><small class="muted">{{ d.code }} · {{ d.ingredient }}</small></td>
+  <td>{{ d.unit }}</td>
+  {% for b in shown %}<td class="num"><a class="qty-link {{ 'low' if lows[loop.index0] }}" href="{{ url_for('main.item_card', drug_id=d.id, branch=b.id if g.user.role == 'admin' else None) }}">{{ qs[loop.index0] }}</a></td>{% endfor %}
+  {% if shown|length > 1 %}<td class="num"><b>{{ qs|sum }}</b></td>{% endif %}
+  <td class="num muted">{{ d.min_stock }}</td>
+</tr>
+{% else %}<tr><td colspan="9" class="empty">لا توجد أصناف. أضفها من الإدارة.</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="hint">الأرقام باللون الأحمر عند أو أقل من حد الطلب. اضغط على الرصيد لفتح كارت الصنف.</p>
+{% if expiring %}
+<h2>تشغيلات قاربت على انتهاء الصلاحية (90 يوم)</h2>
+<ul class="expiry">
+{% for e in expiring %}<li class="{{ 'expired' if e.expiry_date < today }}"><b>{{ e.trade_name }}</b> · تشغيلة {{ e.batch_no or '-' }} · صلاحية <b><bdi dir="ltr">{{ e.expiry_date }}</bdi></b>{% if branch_id is none %} · {{ e.branch_name }}{% endif %}</li>{% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

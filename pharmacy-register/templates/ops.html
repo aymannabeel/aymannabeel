@@ -1,0 +1,44 @@
+{% extends 'base.html' %}{% from '_macros.html' import drug_picker, branch_switch, movements_table with context %}
+{% set labels = {'receipt': 'وارد', 'return': 'مرتجع من عميل', 'disposal': 'إعدام / تالف', 'transfer': 'تحويل لفرع'} %}
+{% block title %}{{ labels[op] }}{% endblock %}
+{% block content %}
+<div class="head-row"><h1>{{ labels[op] }} <small>{{ branch_name }}</small></h1>{{ branch_switch('main.ops', branches, branch_id, op=op) }}</div>
+<div class="tabs">{% for o in ops %}<a href="{{ url_for('main.ops', op=o, branch=branch_id if g.user.role == 'admin' else None) }}" class="{{ 'on' if o == op }}">{{ labels[o] }}</a>{% endfor %}</div>
+<form method="post" class="card form" data-once>
+  {{ csrf_field() }}<input type="hidden" name="nonce" value="{{ nonce }}"><input type="hidden" name="branch_id" value="{{ branch_id }}"><input type="hidden" name="op" value="{{ op }}">
+  {{ drug_picker(drugs, branch_id, form.get('drug_id')) }}
+  <div class="row">
+    <label class="qty">الكمية
+      <span class="stepper"><button type="button" data-step="-1" aria-label="أقل">−</button>
+      <input name="qty" inputmode="numeric" value="{{ form.get('qty', '1') }}" required autocomplete="off">
+      <button type="button" data-step="1" aria-label="أكثر">+</button></span></label>
+    {% if op == 'transfer' %}
+    <label>إلى فرع<select name="to_branch" required><option value="">— اختر —</option>
+      {% for b in branches if b.id != branch_id %}<option value="{{ b.id }}" {{ 'selected' if form.get('to_branch') == b.id|string }}>{{ b.name }}</option>{% endfor %}</select></label>
+    {% endif %}
+  </div>
+  {% if op == 'receipt' %}
+  <div class="row">
+    <label>المورد<input name="supplier" required value="{{ form.get('supplier', '') }}"></label>
+    <label>رقم الفاتورة<input name="invoice_no" value="{{ form.get('invoice_no', '') }}"></label>
+  </div>
+  <div class="row">
+    <label>رقم التشغيلة<input name="batch_no" value="{{ form.get('batch_no', '') }}"></label>
+    <label>تاريخ الصلاحية<input name="expiry_date" type="date" value="{{ form.get('expiry_date', '') }}"></label>
+  </div>
+  <details {{ 'open' if form.get('moved_at') }}><summary>تسجيل متأخر</summary>
+    <label>تاريخ ووقت الاستلام الفعلي<input name="moved_at" type="datetime-local" value="{{ form.get('moved_at', '') }}"></label>
+    <p class="hint">{% if g.user.role == 'seller' %}حتى {{ late_hours }} ساعة فقط للبائع. {% endif %}سيظهر القيد بعلامة "متأخر".</p>
+  </details>
+  {% elif op == 'return' %}
+  <div class="row">
+    <label>اسم العميل<input name="customer_name" required value="{{ form.get('customer_name', '') }}"></label>
+    <label>التليفون<input name="customer_phone" type="tel" value="{{ form.get('customer_phone', '') }}"></label>
+  </div>
+  {% endif %}
+  <label>{{ 'سبب الإعدام / التلف (إلزامي)' if op == 'disposal' else 'ملاحظات' }}<input name="notes" value="{{ form.get('notes', '') }}" {{ 'required' if op == 'disposal' }}></label>
+  <button class="btn primary big">حفظ {{ labels[op] }}</button>
+</form>
+<h2>آخر العمليات</h2>
+{{ movements_table(recent, request.full_path) }}
+{% endblock %}

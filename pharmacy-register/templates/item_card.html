@@ -1,0 +1,13 @@
+{% extends 'base.html' %}{% from '_macros.html' import branch_switch, movements_table with context %}
+{% block title %}كارت صنف{% endblock %}
+{% block content %}
+<div class="head-row"><h1>كارت الصنف: {{ drug.trade_name }} <small>{{ drug.strength }} · {{ branch_name }}</small></h1></div>
+<form method="get" class="card filters">
+  {% if g.user.role == 'admin' %}<label>الفرع<select name="branch">{% for b in branches %}<option value="{{ b.id }}" {{ 'selected' if b.id == branch_id }}>{{ b.name }}</option>{% endfor %}</select></label>{% endif %}
+  <label>من<input type="date" name="from" value="{{ date_from or '' }}"></label>
+  <label>إلى<input type="date" name="to" value="{{ date_to or '' }}"></label>
+  <button class="btn">عرض</button>
+</form>
+<div class="stats"><div>رصيد أول المدة<b>{{ opening }}</b></div><div>رصيد آخر المدة<b>{{ closing }}</b></div><div>الوحدة<b>{{ drug.unit }}</b></div></div>
+{{ movements_table(rows, request.full_path, running=True, show_drug=False) }}
+{% endblock %}

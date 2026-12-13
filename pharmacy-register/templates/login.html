@@ -1,0 +1,12 @@
+{% extends 'base.html' %}{% block title %}دخول{% endblock %}
+{% block content %}
+<div class="card narrow login">
+  <h1>سجل أدوية الجدول</h1>
+  <form method="post" data-once>
+    {{ csrf_field() }}
+    <label>اسم المستخدم<input name="username" autocomplete="username" required autofocus autocapitalize="none"></label>
+    <label>كلمة المرور<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn primary big">دخول</button>
+  </form>
+</div>
+{% endblock %}

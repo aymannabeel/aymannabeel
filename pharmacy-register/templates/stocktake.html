@@ -1,0 +1,26 @@
+{% extends 'base.html' %}{% from '_macros.html' import branch_switch with context %}
+{% block title %}الجرد{% endblock %}
+{% block content %}
+<div class="head-row"><h1>جرد <small>{{ branch_name }}</small></h1>{{ branch_switch('main.stocktake', branches, branch_id) }}
+<a class="btn small" href="{{ url_for('main.stocktakes') }}">سجل الجرد السابق</a></div>
+<p class="hint">اكتب الكمية المعدودة فعليًا لكل صنف. اترك الخانة فارغة إذا لم تعدّ الصنف. السبب إلزامي عند وجود فرق.</p>
+<form method="post" class="form" data-once data-stocktake data-confirm="سيتم ترحيل تسويات للفروقات. متأكد؟">
+  {{ csrf_field() }}<input type="hidden" name="nonce" value="{{ nonce }}"><input type="hidden" name="branch_id" value="{{ branch_id }}">
+  <input type="search" class="search filter" placeholder="بحث…" data-filter="#st-table">
+  <div class="table-wrap"><table class="grid" id="st-table">
+  <thead><tr><th>الصنف</th><th class="num">رصيد النظام</th><th>المعدود</th><th class="num">الفرق</th><th>السبب</th></tr></thead>
+  <tbody>
+  {% for d in drugs %}
+  <tr data-sys="{{ d.balance }}">
+    <td><b>{{ d.name }}</b> <small>{{ d.strength }} · {{ d.unit }}</small></td>
+    <td class="num">{{ d.balance }}<input type="hidden" name="sys_{{ d.id }}" value="{{ d.balance }}"></td>
+    <td><input class="count" name="count_{{ d.id }}" inputmode="numeric" autocomplete="off" value="{{ form.get('count_%d'|format(d.id), '') }}"></td>
+    <td class="num diff"></td>
+    <td><input class="reason" name="reason_{{ d.id }}" value="{{ form.get('reason_%d'|format(d.id), '') }}" placeholder="سبب الفرق"></td>
+  </tr>
+  {% endfor %}
+  </tbody></table></div>
+  <label>ملاحظات الجرد<input name="notes" value="{{ form.get('notes', '') }}"></label>
+  <button class="btn primary big">حفظ الجرد وترحيل التسويات</button>
+</form>
+{% endblock %}

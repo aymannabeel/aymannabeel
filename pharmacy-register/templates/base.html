@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} - سجل أدوية الجدول</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=3">
+</head>
+<body data-root="{{ request.script_root }}">
+{% if g.user %}
+<header class="top">
+  <div class="who"><span><b>{{ g.user.full_name }}</b> · {{ ROLE_LABELS[g.user.role] }} · {{ user_branch }}</span>
+    <form method="post" action="{{ url_for('main.logout') }}" class="inline">{{ csrf_field() }}<button class="link">خروج</button></form>
+  </div>
+  {% set ep = request.endpoint or '' %}
+  <nav class="nav">
+    <a href="{{ url_for('main.sale') }}" class="{{ 'on' if ep == 'main.sale' }}">بيع جديد</a>
+    <a href="{{ url_for('main.ops') }}" class="{{ 'on' if ep == 'main.ops' }}">وارد وحركات</a>
+    <a href="{{ url_for('main.stock') }}" class="{{ 'on' if ep in ('main.stock', 'main.item_card') }}">الأرصدة</a>
+    {% if g.user.role != 'seller' %}
+    <a href="{{ url_for('main.stocktake') }}" class="{{ 'on' if 'stocktake' in ep }}">الجرد</a>
+    <a href="{{ url_for('main.reports') }}" class="{{ 'on' if ep == 'main.reports' }}">التقارير</a>
+    {% endif %}
+    {% if g.user.role == 'admin' %}<a href="{{ url_for('main.admin') }}" class="{{ 'on' if ep.startswith('main.admin') }}">الإدارة</a>{% endif %}
+  </nav>
+</header>
+{% if hosting_left is defined %}
+<div class="banner warn">
+  {% if hosting_left < 0 %}انتهت الاستضافة منذ {{ -hosting_left }} يوم!{% else %}الاستضافة تنتهي خلال {{ hosting_left }} يوم (<bdi dir="ltr">{{ hosting_exp }}</bdi>).{% endif %}
+  جدّد من موقع PythonAnywhere (زر Run until 1 month from today) ثم اضغط:
+  <form method="post" action="{{ url_for('main.hosting_renewed') }}" class="inline">{{ csrf_field() }}<button class="btn small">جددت الاستضافة</button></form>
+</div>
+{% endif %}
+{% if backup_days is defined and (backup_days is none or backup_days > 7) %}
+<div class="banner warn">{% if backup_days is none %}لم يتم تنزيل أي نسخة احتياطية حتى الآن.{% else %}آخر نسخة احتياطية تم تنزيلها منذ {{ backup_days }} يوم.{% endif %}
+  <a href="{{ url_for('main.admin_backup') }}">نزّل نسخة الآن</a></div>
+{% elif backup_days is defined %}
+<div class="banner info small">آخر نسخة احتياطية تم تنزيلها منذ {{ backup_days }} يوم.</div>
+{% endif %}
+{% endif %}
+<main>
+{% with msgs = get_flashed_messages(with_categories=true) %}{% for cat, m in msgs %}
+<div class="flash {{ cat }}" role="status">{{ m }}</div>
+{% endfor %}{% endwith %}
+{% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+<script src="{{ url_for('static', filename='app.js') }}?v=3"></script>
+</body>
+</html>

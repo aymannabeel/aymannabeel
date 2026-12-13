@@ -1,0 +1,681 @@
+"""All HTTP routes. Every query that touches stock/movements goes through scope_branch()."""
+import datetime as dt
+import io
+import os
+import tempfile
+
+from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template,
+                   request, send_file, session, url_for)
+from werkzeug.security import check_password_hash, generate_password_hash
+
+import db
+import exports
+import ledger
+import storage
+from app import client_ip, create_user, get_db, login_required, scope_branch
+from ledger import GOVERNORATES, TYPE_LABELS, LedgerError
+
+bp = Blueprint("main", __name__)
+STAFF = ("seller", "pharmacist", "admin")
+PHARM = ("pharmacist", "admin")
+ADMIN = ("admin",)
+
+
+# ---------- helpers ----------
+def branches(active_only=True):
+    return get_db().execute("SELECT * FROM branches" + (" WHERE active=1" if active_only else "")
+                            + " ORDER BY id").fetchall()
+
+
+def branch_name(branch_id):
+    if branch_id is None:
+        return "كل الفروع"
+    row = get_db().execute("SELECT name FROM branches WHERE id=?", (branch_id,)).fetchone()
+    return row["name"] if row else "?"
+
+
+def drug_list(branch_id):
+    bal = ledger.balances(get_db(), branch_id)
+    return [dict(id=d["id"], code=d["code"], name=d["trade_name"], ingredient=d["ingredient"],
+                 strength=d["strength"], unit=d["unit"], min=d["min_stock"],
+                 balance=bal.get((branch_id, d["id"]), 0))
+            for d in get_db().execute("SELECT * FROM drugs WHERE active=1 ORDER BY trade_name")]
+
+
+def date_arg(name):
+    v = ledger.digits(request.args.get(name, ""))
+    try:
+        return dt.date.fromisoformat(v).isoformat() if v else None
+    except ValueError:
+        return None
+
+
+def add_month(d):
+    y, m = (d.year + (d.month // 12), d.month % 12 + 1)
+    for day in (d.day, 30, 29, 28):
+        try:
+            return dt.date(y, m, day)
+        except ValueError:
+            continue
+
+
+def audit(action, details=""):
+    db.audit(get_db(), g.user, action, details, client_ip())
+
+
+@bp.app_context_processor
+def banners():
+    out = {"TYPE_LABELS": TYPE_LABELS, "banners": []}
+    u = g.get("user")
+    if not u:
+        return out
+    out["user_branch"] = branch_name(u["branch_id"])
+    if u["role"] == "seller":
+        return out
+    con, today = get_db(), db.now().date()
+    exp = db.get_setting(con, "hosting_expiry_date")
+    if db.get_setting(con, "hosting_reminder_enabled") == "1" and exp:
+        try:
+            left = (dt.date.fromisoformat(exp) - today).days
+            if left <= int(db.get_setting(con, "hosting_reminder_days") or 7):
+                out["hosting_left"], out["hosting_exp"] = left, exp
+        except ValueError:
+            pass
+    if u["role"] == "admin":
+        last = db.get_setting(con, "last_backup_download")
+        out["backup_days"] = (today - dt.date.fromisoformat(last[:10])).days if last else None
+    return out
+
+
+@bp.app_errorhandler(400)
+@bp.app_errorhandler(403)
+@bp.app_errorhandler(404)
+@bp.app_errorhandler(413)
+def error(e):
+    msgs = {403: "غير مسموح لك بهذه العملية", 404: "الصفحة أو العنصر غير موجود",
+            413: "الملف المرفوع كبير جدًا"}
+    desc = str(e.description or "")
+    msg = desc if any("\u0600" <= c <= "\u06ff" for c in desc) else msgs.get(e.code, "طلب غير صالح")
+    return render_template("error.html", code=e.code, msg=msg), e.code
+
+
+# ---------- auth ----------
+@bp.route("/login", methods=["GET", "POST"])
+def login():
+    error = None
+    if request.method == "POST":
+        con, ip = get_db(), client_ip()
+        username = (request.form.get("username") or "").strip()
+        since = (db.now() - dt.timedelta(minutes=15)).strftime(db.FMT)
+        fu = con.execute("SELECT COUNT(*) FROM login_failures WHERE username=? COLLATE NOCASE AND at>=?",
+                         (username, since)).fetchone()[0]
+        fi = con.execute("SELECT COUNT(*) FROM login_failures WHERE ip=? AND at>=?", (ip, since)).fetchone()[0]
+        if fu >= 5 or fi >= 30:
+            db.audit(con, None, "login_locked", username, ip)
+            error = "تم إيقاف الدخول مؤقتًا بسبب محاولات خاطئة متكررة. حاول بعد 15 دقيقة."
+        else:
+            u = con.execute("SELECT * FROM users WHERE username=? AND active=1", (username,)).fetchone()
+            if u and check_password_hash(u["password_hash"], request.form.get("password") or ""):
+                con.execute("DELETE FROM login_failures WHERE username=? COLLATE NOCASE", (username,))
+                session.clear()
+                session.permanent = True
+                session.update(uid=u["id"], pwv=u["password_hash"][-16:])
+                db.audit(con, u, "login_ok", "", ip)
+                try:
+                    path = storage.daily_snapshot(con, current_app.config["BACKUP_DIR"])
+                    if path:
+                        db.audit(con, u, "auto_backup", os.path.basename(path), ip)
+                except Exception as exc:  # never block login on backup trouble
+                    db.audit(con, u, "auto_backup_failed", str(exc), ip)
+                nxt = request.args.get("next", "")
+                return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("main.home"))
+            con.execute("INSERT INTO login_failures(username, ip, at) VALUES(?,?,?)", (username, ip, db.now_s()))
+            db.audit(con, None, "login_failed", username, ip)
+            error = "اسم المستخدم أو كلمة المرور غير صحيحة"
+    return render_template("login.html", error=error), (401 if error else 200)
+
+
+@bp.route("/logout", methods=["POST"])
+def logout():
+    session.clear()
+    return redirect(url_for("main.login"))
+
+
+@bp.route("/")
+@login_required()
+def home():
+    return redirect(url_for("main.stock" if g.user["role"] == "admin" else "main.sale"))
+
+
+# ---------- sale ----------
+@bp.route("/sale", methods=["GET", "POST"])
+@login_required(*STAFF)
+def sale():
+    con = get_db()
+    src = request.form if request.method == "POST" else request.args
+    branch_id = scope_branch(src.get("branch_id") or src.get("branch"))
+    form, error = {}, None
+    if request.method == "POST":
+        form, fname = request.form, None
+        try:
+            data = storage.read_upload(request.files.get("rx_image"), request.form.get("rx_data", ""))
+            if data:
+                fname = storage.save_image(current_app.config["UPLOAD_DIR"], data)
+            mid, bal = ledger.post(con, g.user, branch_id, "sale", request.form,
+                                   request.form.get("nonce"), rx_image=fname)
+            d = con.execute("SELECT trade_name, unit FROM drugs WHERE id=?", (int(request.form["drug_id"]),)).fetchone()
+            flash(f"تم تسجيل البيع رقم {mid}: {d['trade_name']}. الرصيد الجديد: {bal} {d['unit']}", "ok")
+            return redirect(url_for("main.sale", branch=branch_id if g.user["role"] == "admin" else None))
+        except BaseException as exc:
+            if fname:
+                os.remove(os.path.join(current_app.config["UPLOAD_DIR"], fname))
+            if not isinstance(exc, LedgerError):
+                raise
+            error = str(exc)
+    today = db.now().date().isoformat()
+    sales = [m for m in ledger.query_movements(con, branch_id, today_activity=today, mtype="sale")][::-1]
+    last_gov = con.execute("SELECT governorate FROM movements WHERE branch_id=? AND type='sale' "
+                           "AND governorate IS NOT NULL ORDER BY id DESC LIMIT 1", (branch_id,)).fetchone()
+    return render_template("sale.html", drugs=drug_list(branch_id), branch_id=branch_id,
+                           branch_name=branch_name(branch_id), branches=branches(), sales=sales, form=form,
+                           error=error, governorates=GOVERNORATES,
+                           last_gov=last_gov["governorate"] if last_gov else "",
+                           late_hours=db.get_setting(con, "late_window_hours")), (400 if error else 200)
+
+
+@bp.route("/api/balance")
+@login_required(*STAFF)
+def api_balance():
+    branch_id = scope_branch(request.args.get("branch"))
+    return jsonify(balance=ledger.balance(get_db(), branch_id, request.args.get("drug_id", type=int)))
+
+
+@bp.route("/api/customer")
+@login_required(*STAFF)
+def api_customer():
+    branch_id = scope_branch(request.args.get("branch"))
+    phone, nid = ledger.digits(request.args.get("phone")), ledger.digits(request.args.get("nid"))
+    col, val = ("national_id", nid) if nid else ("customer_phone", phone)
+    if len(val) < 8:
+        return jsonify(found=False)
+    r = get_db().execute(f"""SELECT customer_name, customer_phone, national_id, governorate FROM movements
+                             WHERE branch_id=? AND type='sale' AND {col}=? ORDER BY id DESC LIMIT 1""",
+                         (branch_id, val)).fetchone()
+    return jsonify(found=bool(r), **(dict(r) if r else {}))
+
+
+@bp.route("/rx/<int:mid>")
+@login_required(*STAFF)
+def rx_image(mid):
+    m = get_db().execute("SELECT branch_id, rx_image FROM movements WHERE id=?", (mid,)).fetchone()
+    if not m or not m["rx_image"]:
+        abort(404)
+    if g.user["role"] != "admin" and m["branch_id"] != g.user["branch_id"]:
+        abort(403)
+    p = storage.image_path(current_app.config["UPLOAD_DIR"], m["rx_image"])
+    if not p:
+        abort(404)
+    return send_file(p, mimetype="image/png" if p.endswith(".png") else "image/jpeg", max_age=0)
+
+
+# ---------- receipt / return / disposal / transfer ----------
+OPS = {"receipt": STAFF, "return": PHARM, "disposal": PHARM, "transfer": PHARM}
+
+
+@bp.route("/ops", methods=["GET", "POST"])
+@login_required(*STAFF)
+def ops():
+    con = get_db()
+    src = request.form if request.method == "POST" else request.args
+    branch_id = scope_branch(src.get("branch_id") or src.get("branch"))
+    op = src.get("op", "receipt")
+    if op not in OPS or g.user["role"] not in OPS[op]:
+        op = "receipt" if request.method == "GET" else abort(403)
+    error, form = None, {}
+    if request.method == "POST":
+        form = request.form
+        try:
+            if op == "transfer":
+                to = int(ledger.digits(form.get("to_branch")) or 0)
+                ledger.transfer(con, g.user, branch_id, to, int(form.get("drug_id") or 0), form.get("qty"),
+                                form.get("notes", ""), form.get("nonce"))
+                bal = ledger.balance(con, branch_id, int(form["drug_id"]))
+                flash(f"تم التحويل إلى {branch_name(to)}. رصيد الفرع الآن: {bal}", "ok")
+            else:
+                mid, bal = ledger.post(con, g.user, branch_id, op, form, form.get("nonce"))
+                flash(f"تم تسجيل {TYPE_LABELS[op]} رقم {mid}. الرصيد الجديد: {bal}", "ok")
+            return redirect(url_for("main.ops", op=op, branch=branch_id if g.user["role"] == "admin" else None))
+        except (LedgerError, ValueError) as exc:
+            error = str(exc) if isinstance(exc, LedgerError) else "بيانات غير صحيحة"
+    recent = ledger.query_movements(con, branch_id, limit=15,
+                                    mtype={"transfer": "transfer_out"}.get(op, op))[::-1]
+    return render_template("ops.html", op=op, ops=[o for o in OPS if g.user["role"] in OPS[o]],
+                           drugs=drug_list(branch_id), branch_id=branch_id, branch_name=branch_name(branch_id),
+                           branches=branches(), form=form, error=error, recent=recent,
+                           late_hours=db.get_setting(con, "late_window_hours")), (400 if error else 200)
+
+
+# ---------- stock ----------
+@bp.route("/stock")
+@login_required(*STAFF)
+def stock():
+    con = get_db()
+    branch_id = scope_branch(request.args.get("branch"), allow_all=True)
+    shown = branches() if branch_id is None else [con.execute("SELECT * FROM branches WHERE id=?",
+                                                              (branch_id,)).fetchone()]
+    bal = ledger.balances(con, branch_id)
+    rows = []
+    for d in con.execute("SELECT * FROM drugs WHERE active=1 ORDER BY trade_name"):
+        qs = [bal.get((b["id"], d["id"]), 0) for b in shown]
+        rows.append((d, qs, [q <= d["min_stock"] for q in qs]))
+    return render_template("stock.html", rows=rows, shown=shown, branch_id=branch_id, branches=branches(),
+                           expiring=ledger.expiring(con, branch_id), today=db.now().date().isoformat())
+
+
+@bp.route("/stock/item/<int:drug_id>")
+@login_required(*STAFF)
+def item_card(drug_id):
+    con = get_db()
+    branch_id = scope_branch(request.args.get("branch"))
+    drug = con.execute("SELECT * FROM drugs WHERE id=?", (drug_id,)).fetchone() or abort(404)
+    f, t = date_arg("from"), date_arg("to")
+    opening, rows, closing = ledger.item_card(con, branch_id, drug_id, f, t)
+    return render_template("item_card.html", drug=drug, opening=opening, rows=rows, closing=closing,
+                           branch_id=branch_id, branch_name=branch_name(branch_id), branches=branches(),
+                           date_from=f, date_to=t)
+
+
+@bp.route("/movements/<int:mid>/reverse", methods=["POST"])
+@login_required(*PHARM)
+def reverse(mid):
+    con = get_db()
+    allowed = None if g.user["role"] == "admin" else g.user["branch_id"]
+    try:
+        ledger.reverse(con, g.user, mid, request.form.get("reason"), allowed)
+        flash(f"تم عكس الحركة رقم {mid}", "ok")
+    except LedgerError as exc:
+        flash(str(exc), "error")
+    back = request.form.get("back", "")
+    return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("main.reports"))
+
+
+# ---------- stocktake ----------
+@bp.route("/stocktake", methods=["GET", "POST"])
+@login_required(*PHARM)
+def stocktake():
+    con = get_db()
+    src = request.form if request.method == "POST" else request.args
+    branch_id = scope_branch(src.get("branch_id") or src.get("branch"))
+    error = None
+    if request.method == "POST":
+        lines = [(int(k.split("_")[1]), request.form.get(f"sys_{k.split('_')[1]}", "0"), v,
+                  request.form.get(f"reason_{k.split('_')[1]}", ""))
+                 for k, v in request.form.items() if k.startswith("count_") and k.split("_")[1].isdigit()]
+        try:
+            st = ledger.stocktake(con, g.user, branch_id, lines, request.form.get("notes", ""),
+                                  request.form.get("nonce"))
+            flash(f"تم حفظ الجرد رقم {st} وترحيل التسويات", "ok")
+            return redirect(url_for("main.stocktake_view", st_id=st))
+        except LedgerError as exc:
+            error = str(exc)
+    return render_template("stocktake.html", drugs=drug_list(branch_id), branch_id=branch_id,
+                           branch_name=branch_name(branch_id), branches=branches(), error=error,
+                           form=request.form if error else {}), (400 if error else 200)
+
+
+@bp.route("/stocktakes")
+@login_required(*PHARM)
+def stocktakes():
+    branch_id = scope_branch(request.args.get("branch"), allow_all=True)
+    rows = get_db().execute("""SELECT s.*, b.name bname, u.full_name, COUNT(l.id) n,
+                               SUM(l.diff <> 0) ndiff FROM stocktakes s JOIN branches b ON b.id=s.branch_id
+                               JOIN users u ON u.id=s.created_by LEFT JOIN stocktake_lines l ON l.stocktake_id=s.id
+                               WHERE (? IS NULL OR s.branch_id=?) GROUP BY s.id ORDER BY s.id DESC LIMIT 200""",
+                            (branch_id, branch_id)).fetchall()
+    return render_template("stocktakes.html", rows=rows, branch_id=branch_id, branches=branches())
+
+
+@bp.route("/stocktakes/<int:st_id>")
+@login_required(*PHARM)
+def stocktake_view(st_id):
+    con = get_db()
+    st = con.execute("""SELECT s.*, b.name bname, u.full_name FROM stocktakes s JOIN branches b ON b.id=s.branch_id
+                        JOIN users u ON u.id=s.created_by WHERE s.id=?""", (st_id,)).fetchone() or abort(404)
+    if g.user["role"] != "admin" and st["branch_id"] != g.user["branch_id"]:
+        abort(403)
+    lines = con.execute("""SELECT l.*, d.code, d.trade_name FROM stocktake_lines l JOIN drugs d ON d.id=l.drug_id
+                           WHERE l.stocktake_id=? ORDER BY d.trade_name""", (st_id,)).fetchall()
+    return render_template("stocktake_view.html", st=st, lines=lines)
+
+
+# ---------- reports ----------
+def report_filters():
+    return dict(branch_id=scope_branch(request.args.get("branch"), allow_all=True),
+                date_from=date_arg("from"), date_to=date_arg("to"),
+                drug_id=request.args.get("drug_id", type=int) or None,
+                mtype=request.args.get("type") if request.args.get("type") in TYPE_LABELS else None,
+                q=(request.args.get("q") or "").strip() or None)
+
+
+@bp.route("/reports")
+@login_required(*PHARM)
+def reports():
+    f = report_filters()
+    if not request.args:  # default: this month
+        f["date_from"] = db.now().date().replace(day=1).isoformat()
+    rows = ledger.query_movements(get_db(), limit=500, **f)
+    drugs = get_db().execute("SELECT id, code, trade_name FROM drugs ORDER BY trade_name").fetchall()
+    return render_template("reports.html", rows=rows, f=f, drugs=drugs, branches=branches(False))
+
+
+@bp.route("/reports/export/<kind>")
+@login_required(*PHARM)
+def export(kind):
+    con, f = get_db(), report_filters()
+    bname = branch_name(f["branch_id"])
+    stamp = db.now().strftime("%Y%m%d-%H%M")
+    if kind == "sales":
+        data, n = exports.sales_log(con, g.user, f["branch_id"], bname, f["date_from"], f["date_to"],
+                                    f["drug_id"], f["q"])
+        name = f"sales-log-{stamp}.xlsx"
+    elif kind == "register":
+        if f["branch_id"] is None:
+            flash("اختر فرعًا لتصدير دفتر الأصناف", "error")
+            return redirect(url_for("main.reports", **request.args))
+        data = exports.drug_register(con, g.user, f["branch_id"], bname, f["date_from"], f["date_to"], f["drug_id"])
+        name = f"drug-register-{stamp}.xlsx"
+    elif kind == "stock":
+        shown = branches() if f["branch_id"] is None else [
+            con.execute("SELECT * FROM branches WHERE id=?", (f["branch_id"],)).fetchone()]
+        data = exports.stock_summary(con, g.user, shown, f["date_to"])
+        name = f"stock-summary-{stamp}.xlsx"
+    elif kind == "stocktake":
+        st_id = request.args.get("stocktake_id", type=int)
+        if st_id:
+            st = con.execute("SELECT branch_id FROM stocktakes WHERE id=?", (st_id,)).fetchone() or abort(404)
+            if g.user["role"] != "admin" and st["branch_id"] != g.user["branch_id"]:
+                abort(403)
+        data = exports.stocktake_report(con, g.user, f["branch_id"], bname, f["date_from"], f["date_to"], st_id)
+        name = f"stocktake-{st_id or stamp}.xlsx"
+    else:
+        abort(404)
+    audit("export", f"{kind} فرع={bname} من={f['date_from']} إلى={f['date_to']}")
+    return send_file(io.BytesIO(data), as_attachment=True, download_name=name,
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@bp.route("/hosting/renewed", methods=["POST"])
+@login_required(*PHARM)
+def hosting_renewed():
+    con = get_db()
+    new = add_month(db.now().date()).isoformat()
+    db.set_setting(con, "hosting_expiry_date", new)
+    audit("hosting_renewed", f"تاريخ الانتهاء الجديد {new}")
+    flash(f"تم. موعد التجديد القادم: \u2066{new}\u2069", "ok")
+    return redirect(request.referrer if (request.referrer or "").startswith(request.host_url) else url_for("main.home"))
+
+
+# ---------- admin ----------
+@bp.route("/admin")
+@login_required(*ADMIN)
+def admin():
+    return redirect(url_for("main.admin_drugs"))
+
+
+def admin_page(section, **kw):
+    return render_template("admin.html", section=section, branches=branches(False), **kw)
+
+
+@bp.route("/admin/drugs", methods=["GET", "POST"])
+@login_required(*ADMIN)
+def admin_drugs():
+    con = get_db()
+    if request.method == "POST":
+        fm = request.form
+        vals = [fm.get(k, "").strip() for k in ("code", "trade_name", "ingredient", "strength", "unit", "schedule")]
+        try:
+            min_stock = ledger.parse_qty(fm.get("min_stock") or "0", True)
+            if not vals[0] or not vals[1]:
+                raise LedgerError("الكود والاسم التجاري مطلوبان")
+            active = 1 if fm.get("active") else 0
+            if fm.get("id"):
+                con.execute("""UPDATE drugs SET code=?, trade_name=?, ingredient=?, strength=?, unit=?, schedule=?,
+                               min_stock=?, active=? WHERE id=?""", (*vals, min_stock, active, int(fm["id"])))
+                audit("drug_update", f"#{fm['id']} {vals[0]} {vals[1]} نشط={active}")
+            else:
+                con.execute("""INSERT INTO drugs(code, trade_name, ingredient, strength, unit, schedule, min_stock)
+                               VALUES(?,?,?,?,?,?,?)""", (*vals, min_stock))
+                audit("drug_create", f"{vals[0]} {vals[1]}")
+            flash("تم حفظ الصنف", "ok")
+        except LedgerError as exc:
+            flash(str(exc), "error")
+        except Exception:
+            flash("الكود مستخدم لصنف آخر", "error")
+        return redirect(url_for("main.admin_drugs"))
+    edit = con.execute("SELECT * FROM drugs WHERE id=?", (request.args.get("edit", type=int),)).fetchone()
+    return admin_page("drugs", drugs=con.execute("SELECT * FROM drugs ORDER BY active DESC, trade_name").fetchall(),
+                      edit=edit)
+
+
+@bp.route("/admin/drugs/template")
+@login_required(*ADMIN)
+def admin_drug_template():
+    return send_file(io.BytesIO(exports.import_template(get_db())), as_attachment=True,
+                     download_name="drugs-import-template.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@bp.route("/admin/drugs/import", methods=["POST"])
+@login_required(*ADMIN)
+def admin_drug_import():
+    f = request.files.get("file")
+    try:
+        if not f or not f.filename.lower().endswith(".xlsx"):
+            raise LedgerError("اختر ملف .xlsx")
+        flash("تم الاستيراد: " + exports.import_drugs(get_db(), g.user, f.read()), "ok")
+    except LedgerError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("main.admin_drugs"))
+
+
+@bp.route("/admin/users", methods=["GET", "POST"])
+@login_required(*ADMIN)
+def admin_users():
+    con = get_db()
+    if request.method == "POST":
+        fm = request.form
+        role = fm.get("role")
+        bid = int(fm.get("branch_id") or 0) or None
+        try:
+            if role not in ("seller", "pharmacist", "admin"):
+                raise LedgerError("اختر الدور")
+            if role != "admin" and not (bid and con.execute("SELECT 1 FROM branches WHERE id=?", (bid,)).fetchone()):
+                raise LedgerError("اختر الفرع")
+            if not fm.get("full_name", "").strip():
+                raise LedgerError("الاسم مطلوب")
+            if fm.get("id"):
+                uid = int(fm["id"])
+                active = 1 if fm.get("active") else 0
+                if uid == g.user["id"] and (not active or role != "admin"):
+                    raise LedgerError("لا يمكنك إيقاف حسابك أو تغيير دورك")
+                con.execute("UPDATE users SET full_name=?, role=?, branch_id=?, active=? WHERE id=?",
+                            (fm["full_name"].strip(), role, None if role == "admin" else bid, active, uid))
+                audit("user_update", f"#{uid} دور={role} فرع={bid} نشط={active}")
+            else:
+                if len(fm.get("password", "")) < 6 or not fm.get("username", "").strip():
+                    raise LedgerError("اسم المستخدم مطلوب وكلمة المرور 6 أحرف على الأقل")
+                try:
+                    create_user(con, fm["username"], fm["full_name"], fm["password"], role, bid)
+                except Exception:
+                    raise LedgerError("اسم المستخدم موجود بالفعل") from None
+                audit("user_create", f"{fm['username']} دور={role} فرع={bid}")
+            flash("تم الحفظ", "ok")
+        except LedgerError as exc:
+            flash(str(exc), "error")
+        return redirect(url_for("main.admin_users"))
+    users = con.execute("""SELECT u.*, b.name bname FROM users u LEFT JOIN branches b ON b.id=u.branch_id
+                           ORDER BY u.active DESC, u.role, u.username""").fetchall()
+    edit = con.execute("SELECT * FROM users WHERE id=?", (request.args.get("edit", type=int),)).fetchone()
+    return admin_page("users", users=users, edit=edit)
+
+
+@bp.route("/admin/users/<int:uid>/password", methods=["POST"])
+@login_required(*ADMIN)
+def admin_user_password(uid):
+    pw = request.form.get("password", "")
+    if len(pw) < 6:
+        flash("كلمة المرور 6 أحرف على الأقل", "error")
+    else:
+        con = get_db()
+        u = con.execute("SELECT username FROM users WHERE id=?", (uid,)).fetchone() or abort(404)
+        con.execute("UPDATE users SET password_hash=? WHERE id=?", (generate_password_hash(pw), uid))
+        con.execute("DELETE FROM login_failures WHERE username=?", (u["username"],))
+        audit("password_reset", u["username"])
+        flash(f"تم تغيير كلمة مرور {u['username']}", "ok")
+        if uid == g.user["id"]:
+            session["pwv"] = con.execute("SELECT password_hash FROM users WHERE id=?", (uid,)).fetchone()[0][-16:]
+    return redirect(url_for("main.admin_users"))
+
+
+@bp.route("/admin/branches", methods=["GET", "POST"])
+@login_required(*ADMIN)
+def admin_branches():
+    con = get_db()
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        try:
+            if not name:
+                raise LedgerError("اسم الفرع مطلوب")
+            if request.form.get("id"):
+                con.execute("UPDATE branches SET name=?, active=? WHERE id=?",
+                            (name, 1 if request.form.get("active") else 0, int(request.form["id"])))
+                audit("branch_update", f"#{request.form['id']} {name} نشط={1 if request.form.get('active') else 0}")
+            else:
+                con.execute("INSERT INTO branches(name) VALUES(?)", (name,))
+                audit("branch_create", name)
+            flash("تم الحفظ", "ok")
+        except LedgerError as exc:
+            flash(str(exc), "error")
+        except Exception:
+            flash("اسم الفرع مستخدم", "error")
+        return redirect(url_for("main.admin_branches"))
+    return admin_page("branches")
+
+
+SETTING_KEYS = ("pharmacy_name", "late_window_hours", "hosting_reminder_enabled", "hosting_expiry_date",
+                "hosting_reminder_days")
+
+
+@bp.route("/admin/settings", methods=["GET", "POST"])
+@login_required(*ADMIN)
+def admin_settings():
+    con = get_db()
+    if request.method == "POST":
+        fm = request.form
+        try:
+            vals = {"pharmacy_name": fm.get("pharmacy_name", "").strip() or "الصيدلية",
+                    "late_window_hours": str(ledger.parse_qty(fm.get("late_window_hours"), True)),
+                    "hosting_reminder_enabled": "1" if fm.get("hosting_reminder_enabled") else "0",
+                    "hosting_expiry_date": ledger.parse_date(fm.get("hosting_expiry_date"), "تاريخ الانتهاء") or "",
+                    "hosting_reminder_days": str(ledger.parse_qty(fm.get("hosting_reminder_days") or "7", True))}
+            for k, v in vals.items():
+                db.set_setting(con, k, v)
+            audit("settings", "، ".join(f"{k}={v}" for k, v in vals.items()))
+            flash("تم حفظ الإعدادات", "ok")
+        except LedgerError as exc:
+            flash(str(exc), "error")
+        return redirect(url_for("main.admin_settings"))
+    return admin_page("settings", s={k: db.get_setting(con, k) for k in SETTING_KEYS})
+
+
+@bp.route("/admin/audit")
+@login_required(*ADMIN)
+def admin_audit():
+    q = (request.args.get("q") or "").strip()
+    rows = get_db().execute("""SELECT * FROM audit_log WHERE ? = '' OR action LIKE ? OR details LIKE ?
+                               OR username LIKE ? ORDER BY id DESC LIMIT 500""",
+                            (q, f"%{q}%", f"%{q}%", f"%{q}%")).fetchall()
+    return admin_page("audit", rows=rows, q=q)
+
+
+@bp.route("/admin/backup")
+@login_required(*ADMIN)
+def admin_backup():
+    cfg, con = current_app.config, get_db()
+    used = storage.dir_size(cfg["QUOTA_ROOT"])
+    imgs = con.execute("""SELECT COUNT(*) n, SUM(s.archived_at IS NULL) unarchived FROM movements m
+                          LEFT JOIN rx_image_status s ON s.movement_id=m.id
+                          WHERE m.rx_image IS NOT NULL AND s.deleted_at IS NULL""").fetchone()
+    autos = sorted(os.listdir(cfg["BACKUP_DIR"]))[::-1] if os.path.isdir(cfg["BACKUP_DIR"]) else []
+    return admin_page("backup", uploads=storage.dir_size(cfg["UPLOAD_DIR"]), used=used,
+                      quota=storage.QUOTA_BYTES, pct=round(100 * used / storage.QUOTA_BYTES, 1),
+                      dbsize=os.path.getsize(cfg["DATABASE"]), imgs=imgs, autos=autos,
+                      last=db.get_setting(con, "last_backup_download"))
+
+
+@bp.route("/admin/backup/db", methods=["POST"])
+@login_required(*ADMIN)
+def admin_backup_db():
+    con = get_db()
+    fd, tmp = tempfile.mkstemp(suffix=".sqlite3")
+    os.close(fd)
+    storage.backup_to(con, tmp)
+    with open(tmp, "rb") as fh:
+        data = fh.read()
+    os.remove(tmp)
+    db.set_setting(con, "last_backup_download", db.now_s())
+    audit("backup_download", f"{len(data)} bytes")
+    return send_file(io.BytesIO(data), as_attachment=True, mimetype="application/octet-stream",
+                     download_name=f"pharmacy-backup-{db.now().strftime('%Y-%m-%d_%H%M')}.sqlite3")
+
+
+@bp.route("/admin/backup/excel", methods=["POST"])
+@login_required(*ADMIN)
+def admin_backup_excel():
+    data = exports.full_dump(get_db(), g.user)
+    audit("backup_excel")
+    return send_file(io.BytesIO(data), as_attachment=True,
+                     download_name=f"pharmacy-all-tables-{db.now().strftime('%Y-%m-%d_%H%M')}.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@bp.route("/admin/backup/images", methods=["POST"])
+@login_required(*ADMIN)
+def admin_backup_images():
+    data = storage.uploads_zip(current_app.config["UPLOAD_DIR"])
+    audit("backup_images", f"{len(data)} bytes")
+    return send_file(io.BytesIO(data), as_attachment=True, mimetype="application/zip",
+                     download_name=f"pharmacy-uploads-{db.now().strftime('%Y-%m-%d_%H%M')}.zip")
+
+
+@bp.route("/admin/images/archive", methods=["POST"])
+@login_required(*ADMIN)
+def admin_images_archive():
+    con = get_db()
+    f = lambda k: ledger.parse_date(request.form.get(k), "التاريخ")
+    try:
+        with db.immediate(con):
+            data, n = storage.archive_zip(con, g.user, current_app.config["UPLOAD_DIR"], f("from"), f("to"))
+    except LedgerError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("main.admin_backup"))
+    return send_file(io.BytesIO(data), as_attachment=True, mimetype="application/zip",
+                     download_name=f"rx-images-{f('from') or 'all'}-{f('to') or db.now().date().isoformat()}.zip")
+
+
+@bp.route("/admin/images/delete", methods=["POST"])
+@login_required(*ADMIN)
+def admin_images_delete():
+    con = get_db()
+    try:
+        before = ledger.parse_date(request.form.get("before"), "التاريخ")
+        if not before:
+            raise LedgerError("اختر التاريخ")
+        if request.form.get("confirm", "").strip() != "حذف":
+            raise LedgerError("للتأكيد اكتب كلمة: حذف")
+        with db.immediate(con):
+            n, skipped = storage.delete_archived_before(con, g.user, current_app.config["UPLOAD_DIR"], before)
+        flash(f"تم حذف {n} صورة مؤرشفة" + (f"، وتم تخطي {skipped} صورة لم تُؤرشف بعد" if skipped else ""), "ok")
+    except LedgerError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("main.admin_backup"))

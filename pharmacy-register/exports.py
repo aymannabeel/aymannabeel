@@ -1,0 +1,284 @@
+"""Excel (openpyxl): inspection exports, full dump, drug master import + template."""
+import io
+import re
+
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+
+import db
+import ledger
+from ledger import LedgerError, TYPE_LABELS
+
+BOLD = Font(bold=True)
+HEAD_FILL = PatternFill("solid", fgColor="DDEBF7")
+THIN = Side(style="thin", color="999999")
+BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+
+
+def _title(s):
+    return re.sub(r"[\[\]:*?/\\]", " ", s)[:31] or "Sheet"
+
+
+def new_sheet(wb, title, info, columns):
+    """RTL sheet with an info block, a styled+frozen header row. Returns the worksheet."""
+    ws = wb.create_sheet()
+    ws.title = _title(title)
+    ws.sheet_view.rightToLeft = True
+    r = 1
+    for label, value in info:
+        ws.cell(r, 1, label).font = BOLD
+        ws.cell(r, 2, value)
+        r += 1
+    r += 1
+    for i, (head, width) in enumerate(columns, 1):
+        c = ws.cell(r, i, head)
+        c.font, c.fill, c.border = BOLD, HEAD_FILL, BORDER
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        ws.column_dimensions[get_column_letter(i)].width = width
+    ws.freeze_panes = ws.cell(r + 1, 1)
+    ws.print_title_rows = f"{r}:{r}"
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    return ws
+
+
+def add_row(ws, values):
+    ws.append(values)
+    for c in ws[ws.max_row]:
+        c.border = BORDER
+
+
+def info_block(con, title, branch_name, date_from, date_to, user):
+    period = f"من {date_from or 'البداية'} إلى {date_to or 'اليوم'}"
+    return [("التقرير", title), ("الصيدلية", db.get_setting(con, "pharmacy_name")),
+            ("الفرع", branch_name), ("الفترة", period),
+            ("وقت التصدير", db.now_s()), ("بواسطة", user["full_name"])]
+
+
+def book():
+    wb = Workbook()
+    wb.remove(wb.active)
+    return wb
+
+
+def _txt(v):
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return "" if v is None else str(v).strip()
+
+
+def save(wb):
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def yes(v):
+    return "نعم" if v else ""
+
+
+def rx_flag(m):
+    if not m["rx_image"]:
+        return "لا"
+    return "نعم (مؤرشفة ومحذوفة من الخادم)" if m["rx_deleted_at"] else "نعم"
+
+
+def sales_log(con, user, branch_id, branch_name, date_from, date_to, drug_id=None, q=None):
+    wb = book()
+    cols = [("م", 6), ("التاريخ", 12), ("الوقت", 9), ("الفرع", 14), ("كود الصنف", 11), ("اسم الصنف", 26),
+            ("الكمية", 8), ("اسم العميل", 24), ("التليفون", 14), ("الرقم القومي", 17), ("المحافظة", 13),
+            ("العنوان", 24), ("الطبيب", 18), ("تاريخ الروشتة", 13), ("صورة روشتة", 12), ("البائع", 18),
+            ("تسجيل متأخر", 11), ("وقت الإدخال الفعلي", 19), ("ملغاة (معكوسة)", 12), ("سبب الإلغاء", 24),
+            ("رقم القيد", 9)]
+    ws = new_sheet(wb, "سجل المبيعات", info_block(con, "سجل مبيعات أدوية الجدول", branch_name,
+                                                 date_from, date_to, user), cols)
+    rows = ledger.query_movements(con, branch_id, date_from, date_to, drug_id, "sale", q)
+    for i, m in enumerate(rows, 1):
+        add_row(ws, [i, m["moved_at"][:10], m["moved_at"][11:16], m["branch_name"], m["code"],
+                     f"{m['trade_name']} {m['strength']}".strip(), -m["qty"], m["customer_name"],
+                     m["customer_phone"], m["national_id"], m["governorate"], m["address"],
+                     m["doctor_name"], m["rx_date"], rx_flag(m), m["user_name"], yes(m["is_late"]),
+                     m["created_at"], yes(m["reversed_by"]), m["reversal_reason"], m["id"]])
+    add_row(ws, ["", "", "", "", "", "الإجمالي (غير الملغى)",
+                 sum(-m["qty"] for m in rows if not m["reversed_by"])])
+    return save(wb), len(rows)
+
+
+def ref_text(m):
+    if m["type"] in ("sale", "return"):
+        return f"{m['customer_name'] or ''} {m['customer_phone'] or ''}".strip()
+    if m["type"] == "receipt":
+        return f"{m['supplier'] or ''} فاتورة {m['invoice_no'] or '-'} تشغيلة {m['batch_no'] or '-'}"
+    return m["notes"]
+
+
+def drug_register(con, user, branch_id, branch_name, date_from, date_to, drug_id=None):
+    wb = book()
+    drugs = con.execute("SELECT * FROM drugs WHERE (? IS NULL OR id=?) ORDER BY code",
+                        (drug_id, drug_id)).fetchall()
+    cols = [("التاريخ", 12), ("الوقت", 8), ("نوع الحركة", 18), ("البيان", 34), ("وارد", 8), ("منصرف", 8),
+            ("الرصيد", 9), ("المستخدم", 18), ("متأخر", 7), ("ملغاة", 7), ("رقم القيد", 9)]
+    for d in drugs:
+        opening, rows, closing = ledger.item_card(con, branch_id, d["id"], date_from, date_to)
+        if not rows and not opening and not drug_id:
+            continue
+        info = info_block(con, f"دفتر صنف: {d['trade_name']} {d['strength']} ({d['code']})",
+                          branch_name, date_from, date_to, user)
+        ws = new_sheet(wb, f"{d['code']} {d['trade_name']}", info, cols)
+        add_row(ws, ["", "", "رصيد أول المدة", "", "", "", opening])
+        for m, run in rows:
+            label = TYPE_LABELS[m["type"]] + (f" ← {TYPE_LABELS[m['orig_type']]} #{m['reversal_of']}"
+                                              if m["reversal_of"] else "")
+            add_row(ws, [m["moved_at"][:10], m["moved_at"][11:16], label, ref_text(m),
+                         m["qty"] if m["qty"] > 0 else "", -m["qty"] if m["qty"] < 0 else "", run,
+                         m["user_name"], yes(m["is_late"]), yes(m["reversed_by"]), m["id"]])
+        add_row(ws, ["", "", "رصيد آخر المدة", "", sum(m["qty"] for m, _ in rows if m["qty"] > 0),
+                     -sum(m["qty"] for m, _ in rows if m["qty"] < 0), closing])
+    if not wb.sheetnames:
+        new_sheet(wb, "لا توجد حركات", info_block(con, "دفتر الأصناف", branch_name, date_from, date_to, user),
+                  [("لا توجد حركات في الفترة", 30)])
+    return save(wb)
+
+
+def stock_summary(con, user, branches, upto_date=None):
+    """branches: list of branch rows (one or all)."""
+    wb = book()
+    upto = (upto_date + " 23:59:59") if upto_date else None
+    bal = ledger.balances(con, upto=upto)
+    cols = [("كود", 9), ("الصنف", 26), ("المادة الفعالة", 20), ("التركيز", 10), ("الوحدة", 8)] + \
+           [(b["name"], 12) for b in branches] + ([("الإجمالي", 10)] if len(branches) > 1 else []) + \
+           [("حد الطلب", 9), ("الحالة", 12)]
+    name = branches[0]["name"] if len(branches) == 1 else "كل الفروع"
+    ws = new_sheet(wb, "ملخص الأرصدة", info_block(con, f"ملخص الأرصدة حتى {upto_date or 'الآن'}", name,
+                                                 None, upto_date, user), cols)
+    for d in con.execute("SELECT * FROM drugs ORDER BY active DESC, code"):
+        qs = [bal.get((b["id"], d["id"]), 0) for b in branches]
+        low = any(q <= d["min_stock"] for q in qs)
+        add_row(ws, [d["code"], d["trade_name"], d["ingredient"], d["strength"], d["unit"], *qs,
+                     *([sum(qs)] if len(branches) > 1 else []), d["min_stock"],
+                     "غير مفعّل" if not d["active"] else ("أقل من الحد" if low else "")])
+    return save(wb)
+
+
+def stocktake_report(con, user, branch_id, branch_name, date_from=None, date_to=None, stocktake_id=None):
+    wb = book()
+    cols = [("رقم الجرد", 9), ("التاريخ", 17), ("الفرع", 14), ("بواسطة", 18), ("كود", 9), ("الصنف", 26),
+            ("رصيد النظام", 11), ("المعدود", 9), ("الفرق", 8), ("السبب", 30)]
+    ws = new_sheet(wb, "تقرير الجرد", info_block(con, "تقرير الجرد", branch_name, date_from, date_to, user), cols)
+    sql = """SELECT s.id, s.taken_at, b.name bname, u.full_name, d.code, d.trade_name, l.system_qty,
+                    l.counted_qty, l.diff, l.reason
+             FROM stocktake_lines l JOIN stocktakes s ON s.id=l.stocktake_id JOIN branches b ON b.id=s.branch_id
+             JOIN users u ON u.id=s.created_by JOIN drugs d ON d.id=l.drug_id WHERE 1=1"""
+    args = []
+    if branch_id is not None:
+        sql += " AND s.branch_id=?"; args.append(branch_id)
+    if stocktake_id:
+        sql += " AND s.id=?"; args.append(stocktake_id)
+    if date_from:
+        sql += " AND s.taken_at >= ?"; args.append(date_from + " 00:00:00")
+    if date_to:
+        sql += " AND s.taken_at <= ?"; args.append(date_to + " 23:59:59")
+    for r in con.execute(sql + " ORDER BY s.id, d.code", args):
+        add_row(ws, list(r))
+    return save(wb)
+
+
+def full_dump(con, user):
+    wb = book()
+    tables = ["branches", "users", "drugs", "movements", "stocktakes", "stocktake_lines",
+              "rx_image_status", "settings", "audit_log"]
+    for t in tables:
+        cur = con.execute(f"SELECT * FROM {t} ORDER BY 1")
+        names = [c[0] for c in cur.description if c[0] != "password_hash"]
+        ws = new_sheet(wb, t, [("الجدول", t), ("وقت التصدير", db.now_s()), ("بواسطة", user["full_name"])],
+                       [(n, 16) for n in names])
+        for r in cur:
+            ws.append([r[n] for n in names])
+    return save(wb)
+
+
+# ---------- drug master import ----------
+IMPORT_COLS = ["الكود", "الاسم التجاري", "المادة الفعالة", "التركيز", "الوحدة", "الجدول/التصنيف", "حد الطلب"]
+
+
+def import_template(con):
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "الأصناف"
+    ws.sheet_view.rightToLeft = True
+    branches = con.execute("SELECT name FROM branches WHERE active=1 ORDER BY id").fetchall()
+    heads = IMPORT_COLS + [f"رصيد افتتاحي - {b['name']}" for b in branches]
+    ws.append(heads)
+    ws.append(["101", "مثال: ترامادول", "Tramadol", "50mg", "شريط", "جدول 1", 5] + [0] * len(branches))
+    for i, h in enumerate(heads, 1):
+        ws.cell(1, i).font, ws.cell(1, i).fill = BOLD, HEAD_FILL
+        ws.column_dimensions[get_column_letter(i)].width = max(12, len(h) + 4)
+    ws.freeze_panes = "A2"
+    return save(wb)
+
+
+def import_drugs(con, user, data):
+    """Upsert drugs by code; optional opening balance per branch (only if that branch/drug has
+    no movements yet). All-or-nothing. Returns a summary string."""
+    try:
+        ws = load_workbook(io.BytesIO(data), read_only=True, data_only=True).worksheets[0]
+    except Exception:
+        raise LedgerError("الملف ليس ملف Excel صالح (.xlsx)") from None
+    rows = list(ws.iter_rows(values_only=True))
+    if not rows or [str(h or "").strip() for h in rows[0][:len(IMPORT_COLS)]] != IMPORT_COLS:
+        raise LedgerError("أعمدة الملف لا تطابق القالب. نزّل القالب واستخدمه.")
+    branches = {b["name"]: b["id"] for b in con.execute("SELECT id, name FROM branches")}
+    open_cols = {}
+    for i, h in enumerate(rows[0]):
+        h = str(h or "").strip()
+        if h.startswith("رصيد افتتاحي - "):
+            name = h.split(" - ", 1)[1]
+            if name not in branches:
+                raise LedgerError(f"عمود لفرع غير موجود: {name}")
+            open_cols[i] = branches[name]
+    errors, items = [], []
+    for n, r in enumerate(rows[1:], 2):
+        r = list(r) + [None] * (len(rows[0]) - len(r))
+        code, name = _txt(r[0]), _txt(r[1])
+        if not code and not name:
+            continue
+        if not code or not name:
+            errors.append(f"سطر {n}: الكود والاسم مطلوبان")
+            continue
+        try:
+            min_stock = ledger.parse_qty(_txt(r[6]) or "0", True)
+            opening = {b: ledger.parse_qty(_txt(r[i]) or "0", True) for i, b in open_cols.items()}
+        except LedgerError:
+            errors.append(f"سطر {n}: حد الطلب أو الرصيد الافتتاحي ليس رقمًا صحيحًا")
+            continue
+        items.append((code, name, *[_txt(r[i]) for i in range(2, 6)], min_stock, opening))
+    if errors:
+        raise LedgerError(" — ".join(errors[:15]))
+    added = updated = openings = skipped = 0
+    with db.immediate(con):
+        for code, name, ingr, strength, unit, sched, min_stock, opening in items:
+            row = con.execute("SELECT id FROM drugs WHERE code=?", (code,)).fetchone()
+            if row:
+                con.execute("""UPDATE drugs SET trade_name=?, ingredient=?, strength=?, unit=?, schedule=?,
+                               min_stock=? WHERE id=?""", (name, ingr, strength, unit or "علبة", sched, min_stock, row["id"]))
+                did, updated = row["id"], updated + 1
+            else:
+                did = con.execute("""INSERT INTO drugs(code, trade_name, ingredient, strength, unit, schedule,
+                                     min_stock) VALUES(?,?,?,?,?,?,?)""",
+                                  (code, name, ingr, strength, unit or "علبة", sched, min_stock)).lastrowid
+                added += 1
+            for b, q in opening.items():
+                if not q:
+                    continue
+                if con.execute("SELECT 1 FROM movements WHERE branch_id=? AND drug_id=? LIMIT 1", (b, did)).fetchone():
+                    skipped += 1
+                    continue
+                ledger._insert(con, branch_id=b, drug_id=did, type="opening", qty=q, created_by=user["id"],
+                               notes="رصيد افتتاحي من ملف الاستيراد")
+                openings += 1
+        summary = f"أصناف جديدة {added}، محدّثة {updated}، أرصدة افتتاحية {openings}" + \
+                  (f"، تم تجاهل {skipped} رصيد افتتاحي لأصناف لها حركات بالفعل" if skipped else "")
+        db.audit(con, user, "drug_import", summary)
+    return summary

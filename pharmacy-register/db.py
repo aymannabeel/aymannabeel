@@ -1,0 +1,200 @@
+"""Database layer: connection, schema (with immutability triggers), settings, audit, time."""
+import datetime as dt
+import os
+import sqlite3
+from contextlib import contextmanager
+
+try:
+    from zoneinfo import ZoneInfo
+    CAIRO = ZoneInfo("Africa/Cairo")
+except Exception:  # tzdata missing: fall back to fixed UTC+2
+    CAIRO = dt.timezone(dt.timedelta(hours=2))
+
+FMT = "%Y-%m-%d %H:%M:%S"
+
+
+def now():
+    """Server clock in Africa/Cairo, naive, second precision. Tests monkeypatch this."""
+    return dt.datetime.now(CAIRO).replace(tzinfo=None, microsecond=0)
+
+
+def now_s():
+    return now().strftime(FMT)
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS branches(
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  active INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS users(
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  full_name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL CHECK(role IN ('seller','pharmacist','admin')),
+  branch_id INTEGER REFERENCES branches(id),
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  CHECK (role = 'admin' OR branch_id IS NOT NULL)
+);
+CREATE TABLE IF NOT EXISTS drugs(
+  id INTEGER PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  trade_name TEXT NOT NULL,
+  ingredient TEXT NOT NULL DEFAULT '',
+  strength TEXT NOT NULL DEFAULT '',
+  unit TEXT NOT NULL DEFAULT 'علبة',
+  schedule TEXT NOT NULL DEFAULT '',
+  min_stock INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS stocktakes(
+  id INTEGER PRIMARY KEY,
+  branch_id INTEGER NOT NULL REFERENCES branches(id),
+  taken_at TEXT NOT NULL,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  notes TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS movements(
+  id INTEGER PRIMARY KEY,
+  branch_id INTEGER NOT NULL REFERENCES branches(id),
+  drug_id INTEGER NOT NULL REFERENCES drugs(id),
+  type TEXT NOT NULL CHECK(type IN ('opening','receipt','sale','return','transfer_out',
+                                    'transfer_in','adjustment','disposal','reversal')),
+  qty INTEGER NOT NULL CHECK(qty <> 0),
+  moved_at TEXT NOT NULL,          -- business date-time (Cairo)
+  created_at TEXT NOT NULL,        -- real entry time, server clock (Cairo)
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  is_late INTEGER NOT NULL DEFAULT 0,
+  notes TEXT NOT NULL DEFAULT '',
+  reversal_of INTEGER UNIQUE REFERENCES movements(id),
+  linked_id INTEGER REFERENCES movements(id),   -- transfer_in -> its transfer_out
+  stocktake_id INTEGER REFERENCES stocktakes(id),
+  customer_name TEXT, customer_phone TEXT, national_id TEXT, governorate TEXT,
+  address TEXT, doctor_name TEXT, rx_date TEXT, rx_image TEXT,
+  supplier TEXT, invoice_no TEXT, batch_no TEXT, expiry_date TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_mov_bd ON movements(branch_id, drug_id);
+CREATE INDEX IF NOT EXISTS ix_mov_time ON movements(moved_at);
+CREATE INDEX IF NOT EXISTS ix_mov_phone ON movements(customer_phone);
+CREATE INDEX IF NOT EXISTS ix_mov_nid ON movements(national_id);
+
+-- Immutability: the ledger can only grow.
+CREATE TRIGGER IF NOT EXISTS movements_no_update BEFORE UPDATE ON movements
+BEGIN SELECT RAISE(ABORT, 'movements are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS movements_no_delete BEFORE DELETE ON movements
+BEGIN SELECT RAISE(ABORT, 'movements are immutable'); END;
+-- Backstop: no balance may go negative.
+CREATE TRIGGER IF NOT EXISTS movements_no_negative BEFORE INSERT ON movements
+WHEN NEW.qty < 0 AND (SELECT COALESCE(SUM(qty),0) FROM movements
+     WHERE branch_id = NEW.branch_id AND drug_id = NEW.drug_id) + NEW.qty < 0
+BEGIN SELECT RAISE(ABORT, 'negative balance'); END;
+-- A reversal must exactly cancel a non-reversal movement of the same branch/drug.
+CREATE TRIGGER IF NOT EXISTS movements_reversal_check BEFORE INSERT ON movements
+WHEN NEW.reversal_of IS NOT NULL
+BEGIN SELECT RAISE(ABORT, 'invalid reversal') WHERE NEW.type <> 'reversal' OR NOT EXISTS(
+  SELECT 1 FROM movements o WHERE o.id = NEW.reversal_of AND o.branch_id = NEW.branch_id
+  AND o.drug_id = NEW.drug_id AND o.qty = -NEW.qty AND o.type <> 'reversal'); END;
+
+CREATE TABLE IF NOT EXISTS stocktake_lines(
+  id INTEGER PRIMARY KEY,
+  stocktake_id INTEGER NOT NULL REFERENCES stocktakes(id),
+  drug_id INTEGER NOT NULL REFERENCES drugs(id),
+  system_qty INTEGER NOT NULL,
+  counted_qty INTEGER NOT NULL CHECK(counted_qty >= 0),
+  diff INTEGER NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  movement_id INTEGER REFERENCES movements(id),
+  CHECK (diff = 0 OR length(trim(reason)) > 0)
+);
+CREATE TRIGGER IF NOT EXISTS stocktakes_no_update BEFORE UPDATE ON stocktakes
+BEGIN SELECT RAISE(ABORT, 'stocktakes are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS stocktakes_no_delete BEFORE DELETE ON stocktakes
+BEGIN SELECT RAISE(ABORT, 'stocktakes are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS stlines_no_update BEFORE UPDATE ON stocktake_lines
+BEGIN SELECT RAISE(ABORT, 'stocktakes are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS stlines_no_delete BEFORE DELETE ON stocktake_lines
+BEGIN SELECT RAISE(ABORT, 'stocktakes are immutable'); END;
+
+-- Prescription image lifecycle lives outside the immutable movement row.
+CREATE TABLE IF NOT EXISTS rx_image_status(
+  movement_id INTEGER PRIMARY KEY REFERENCES movements(id),
+  archived_at TEXT, archived_by INTEGER REFERENCES users(id),
+  deleted_at TEXT, deleted_by INTEGER REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS audit_log(
+  id INTEGER PRIMARY KEY,
+  at TEXT NOT NULL,
+  user_id INTEGER,
+  username TEXT,
+  action TEXT NOT NULL,
+  details TEXT NOT NULL DEFAULT '',
+  ip TEXT
+);
+CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
+
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS login_failures(id INTEGER PRIMARY KEY, username TEXT, ip TEXT, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS submissions(nonce TEXT PRIMARY KEY, at TEXT NOT NULL);
+"""
+
+DEFAULT_SETTINGS = {
+    "pharmacy_name": "الصيدلية",
+    "late_window_hours": "24",
+    "hosting_reminder_enabled": "1",
+    "hosting_expiry_date": "",
+    "hosting_reminder_days": "7",
+    "last_backup_download": "",
+    "last_auto_backup_date": "",
+}
+
+
+def connect(path):
+    con = sqlite3.connect(path, timeout=30, isolation_level=None)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys = ON")
+    con.execute("PRAGMA busy_timeout = 30000")
+    mode = os.environ.get("PHARMACY_JOURNAL_MODE", "WAL")
+    con.execute(f"PRAGMA journal_mode = {'DELETE' if mode.upper() == 'DELETE' else 'WAL'}")
+    return con
+
+
+def init_schema(con):
+    con.executescript(SCHEMA)
+    for k, v in DEFAULT_SETTINGS.items():
+        con.execute("INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)", (k, v))
+
+
+@contextmanager
+def immediate(con):
+    """Write transaction that takes the RESERVED lock up front (no lost updates / oversell)."""
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        yield con
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+    else:
+        con.execute("COMMIT")
+
+
+def get_setting(con, key):
+    row = con.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else DEFAULT_SETTINGS.get(key, "")
+
+
+def set_setting(con, key, value):
+    con.execute("INSERT INTO settings(key, value) VALUES(?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, str(value)))
+
+
+def audit(con, user, action, details="", ip=None):
+    con.execute("INSERT INTO audit_log(at, user_id, username, action, details, ip) VALUES(?,?,?,?,?,?)",
+                (now_s(), user["id"] if user else None, user["username"] if user else None,
+                 action, details, ip))

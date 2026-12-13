@@ -1,0 +1,65 @@
+{% extends 'base.html' %}{% from '_macros.html' import drug_picker, branch_switch with context %}
+{% block title %}بيع جديد{% endblock %}
+{% block content %}
+<div class="head-row"><h1>بيع جديد <small>{{ branch_name }}</small></h1>{{ branch_switch('main.sale', branches, branch_id) }}</div>
+<form method="post" enctype="multipart/form-data" class="card form" data-once data-sale data-branch="{{ branch_id }}">
+  {{ csrf_field() }}<input type="hidden" name="nonce" value="{{ nonce }}"><input type="hidden" name="branch_id" value="{{ branch_id }}">
+  {{ drug_picker(drugs, branch_id, form.get('drug_id')) }}
+  <div class="row">
+    <label class="qty">الكمية
+      <span class="stepper"><button type="button" data-step="-1" aria-label="أقل">−</button>
+      <input name="qty" inputmode="numeric" value="{{ form.get('qty', '1') }}" required autocomplete="off">
+      <button type="button" data-step="1" aria-label="أكثر">+</button></span></label>
+  </div>
+  <fieldset><legend>بيانات العميل</legend>
+  <div class="row">
+    <label>رقم الموبايل<input name="customer_phone" type="tel" inputmode="tel" maxlength="14" required value="{{ form.get('customer_phone', '') }}" placeholder="01xxxxxxxxx" data-lookup="phone"></label>
+    <label>الرقم القومي (14 رقم)<input name="national_id" inputmode="numeric" maxlength="14" required value="{{ form.get('national_id', '') }}" data-lookup="nid"></label>
+  </div>
+  <div class="suggest" hidden></div>
+  <label class="check"><input type="checkbox" name="landline" value="1" {{ 'checked' if form.get('landline') }}> الرقم تليفون أرضي (ليس موبايل)</label>
+  <div class="row">
+    <label>اسم العميل<input name="customer_name" required value="{{ form.get('customer_name', '') }}" autocomplete="off"></label>
+    <label>المحافظة
+      <select name="governorate" required data-remember="gov-{{ branch_id }}" data-default="{{ form.get('governorate') or last_gov }}">
+        <option value="">— اختر —</option>
+        {% for gv in governorates %}<option {{ 'selected' if gv == (form.get('governorate') or last_gov) }}>{{ gv }}</option>{% endfor %}
+      </select></label>
+  </div>
+  </fieldset>
+  <details {{ 'open' if form.get('doctor_name') or form.get('rx_date') or form.get('address') }}><summary>بيانات الروشتة (اختياري)</summary>
+    <div class="row">
+      <label>اسم الطبيب<input name="doctor_name" value="{{ form.get('doctor_name', '') }}"></label>
+      <label>تاريخ الروشتة<input name="rx_date" type="date" value="{{ form.get('rx_date', '') }}"></label>
+    </div>
+    <label>العنوان التفصيلي<input name="address" value="{{ form.get('address', '') }}"></label>
+    <label>صورة الروشتة<input type="file" name="rx_image" accept="image/*" capture="environment" data-compress></label>
+    <input type="hidden" name="rx_data">
+    <div class="rx-preview" hidden><img alt="معاينة الروشتة"><span></span></div>
+    <label>ملاحظات<input name="notes" value="{{ form.get('notes', '') }}"></label>
+  </details>
+  <details {{ 'open' if form.get('moved_at') }}><summary>تسجيل متأخر (بيع تم على الورق)</summary>
+    <label>تاريخ ووقت البيع الفعلي<input name="moved_at" type="datetime-local" value="{{ form.get('moved_at', '') }}"></label>
+    <p class="hint">{% if g.user.role == 'seller' %}يمكنك التسجيل المتأخر حتى {{ late_hours }} ساعة فقط.{% endif %} سيظهر القيد بعلامة "متأخر" ويُحفظ وقت الإدخال الحقيقي.</p>
+  </details>
+  <button class="btn primary big">حفظ البيع</button>
+</form>
+
+<h2>مبيعات اليوم <small>({{ sales|length }})</small></h2>
+<div class="table-wrap"><table class="grid compact">
+<thead><tr><th>#</th><th>الوقت</th><th>الصنف</th><th>الكمية</th><th>العميل</th><th class="hide-sm">البائع</th><th></th></tr></thead>
+<tbody>
+{% for m in sales %}
+<tr class="{{ 'reversed' if m.reversed_by }}">
+  <td>{{ m.id }}</td>
+  <td class="nowrap">{{ m.moved_at[11:16] }}{% if m.moved_at[:10] != m.created_at[:10] %}<br><small><bdi dir="ltr">{{ m.moved_at[:10] }}</bdi></small>{% endif %}{% if m.is_late %} <span class="tag late">متأخر</span>{% endif %}</td>
+  <td>{{ m.trade_name }} <small>{{ m.strength }}</small></td>
+  <td class="num">{{ -m.qty }}</td>
+  <td>{{ m.customer_name }}<br><small class="nowrap">{{ m.customer_phone }}</small></td>
+  <td class="hide-sm">{{ m.user_name }}</td>
+  <td>{% if m.rx_image and not m.rx_deleted_at %}<a href="{{ url_for('main.rx_image', mid=m.id) }}" target="_blank" rel="noopener"><img class="thumb" src="{{ url_for('main.rx_image', mid=m.id) }}" alt="روشتة"></a>{% endif %}
+      {% if m.reversed_by %}<span class="tag rev">ملغاة</span>{% endif %}</td>
+</tr>
+{% else %}<tr><td colspan="7" class="empty">لا توجد مبيعات اليوم بعد</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

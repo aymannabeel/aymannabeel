@@ -1,0 +1,129 @@
+{% extends 'base.html' %}
+{% block title %}الإدارة{% endblock %}
+{% block content %}
+<h1>الإدارة</h1>
+<div class="tabs">
+  {% for ep, label in [('main.admin_drugs', 'الأصناف'), ('main.admin_users', 'المستخدمون'), ('main.admin_branches', 'الفروع'), ('main.admin_settings', 'الإعدادات'), ('main.admin_backup', 'النسخ الاحتياطي والمساحة'), ('main.admin_audit', 'سجل المراجعة')] %}
+  <a href="{{ url_for(ep) }}" class="{{ 'on' if request.endpoint == ep }}">{{ label }}</a>{% endfor %}
+</div>
+
+{% if section == 'drugs' %}
+<div class="grid2">
+<form method="post" class="card form">
+  {{ csrf_field() }}<h2>{{ 'تعديل صنف' if edit else 'إضافة صنف' }}</h2>
+  {% if edit %}<input type="hidden" name="id" value="{{ edit.id }}">{% endif %}
+  <div class="row"><label>الكود<input name="code" required value="{{ edit.code if edit else '' }}"></label>
+  <label>الاسم التجاري<input name="trade_name" required value="{{ edit.trade_name if edit else '' }}"></label></div>
+  <div class="row"><label>المادة الفعالة<input name="ingredient" value="{{ edit.ingredient if edit else '' }}"></label>
+  <label>التركيز<input name="strength" value="{{ edit.strength if edit else '' }}"></label></div>
+  <div class="row"><label>الوحدة<input name="unit" list="units" value="{{ edit.unit if edit else 'علبة' }}"></label>
+  <label>الجدول / التصنيف<input name="schedule" value="{{ edit.schedule if edit else '' }}"></label>
+  <label>حد الطلب<input name="min_stock" inputmode="numeric" value="{{ edit.min_stock if edit else 0 }}"></label></div>
+  <datalist id="units"><option>علبة</option><option>شريط</option><option>أمبول</option><option>زجاجة</option><option>قرص</option></datalist>
+  {% if edit %}<label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if edit.active }}> مفعّل (إلغاء التفعيل يخفيه من البيع ولا يحذفه)</label>{% endif %}
+  <button class="btn primary">حفظ</button> {% if edit %}<a href="{{ url_for('main.admin_drugs') }}">إلغاء</a>{% endif %}
+</form>
+<form method="post" action="{{ url_for('main.admin_drug_import') }}" enctype="multipart/form-data" class="card form" data-once>
+  {{ csrf_field() }}<h2>استيراد من Excel</h2>
+  <p class="hint">نزّل القالب، املأه، ثم ارفعه. الأصناف الموجودة (نفس الكود) يتم تحديث بياناتها. الرصيد الافتتاحي يُسجَّل فقط لصنف ليس له أي حركة في ذلك الفرع.</p>
+  <a class="btn" href="{{ url_for('main.admin_drug_template') }}">تنزيل القالب</a>
+  <label>ملف .xlsx<input type="file" name="file" accept=".xlsx" required></label>
+  <button class="btn primary">استيراد</button>
+</form>
+</div>
+<div class="table-wrap"><table class="grid">
+<thead><tr><th>الكود</th><th>الاسم</th><th>المادة الفعالة</th><th>التركيز</th><th>الوحدة</th><th>الجدول</th><th class="num">حد الطلب</th><th>الحالة</th><th></th></tr></thead>
+<tbody>{% for d in drugs %}<tr class="{{ 'inactive' if not d.active }}"><td>{{ d.code }}</td><td>{{ d.trade_name }}</td><td>{{ d.ingredient }}</td><td>{{ d.strength }}</td><td>{{ d.unit }}</td><td>{{ d.schedule }}</td><td class="num">{{ d.min_stock }}</td><td>{{ 'مفعّل' if d.active else 'موقوف' }}</td><td><a href="{{ url_for('main.admin_drugs', edit=d.id) }}">تعديل</a></td></tr>{% endfor %}</tbody>
+</table></div>
+
+{% elif section == 'users' %}
+<div class="grid2">
+<form method="post" class="card form">
+  {{ csrf_field() }}<h2>{{ 'تعديل مستخدم: ' ~ edit.username if edit else 'مستخدم جديد' }}</h2>
+  {% if edit %}<input type="hidden" name="id" value="{{ edit.id }}">{% else %}
+  <div class="row"><label>اسم المستخدم<input name="username" required autocapitalize="none"></label>
+  <label>كلمة المرور<input name="password" type="text" required minlength="6" autocomplete="off"></label></div>{% endif %}
+  <label>الاسم بالكامل<input name="full_name" required value="{{ edit.full_name if edit else '' }}"></label>
+  <div class="row"><label>الدور<select name="role" required>{% for r, l in ROLE_LABELS.items() %}<option value="{{ r }}" {{ 'selected' if edit and edit.role == r }}>{{ l }}</option>{% endfor %}</select></label>
+  <label>الفرع (لغير المدير)<select name="branch_id"><option value="">—</option>{% for b in branches %}<option value="{{ b.id }}" {{ 'selected' if edit and edit.branch_id == b.id }}>{{ b.name }}</option>{% endfor %}</select></label></div>
+  {% if edit %}<label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if edit.active }}> الحساب مفعّل</label>{% endif %}
+  <button class="btn primary">حفظ</button> {% if edit %}<a href="{{ url_for('main.admin_users') }}">إلغاء</a>{% endif %}
+</form>
+{% if edit %}
+<form method="post" action="{{ url_for('main.admin_user_password', uid=edit.id) }}" class="card form">
+  {{ csrf_field() }}<h2>تعيين كلمة مرور جديدة</h2>
+  <label>كلمة المرور الجديدة<input name="password" type="text" required minlength="6" autocomplete="off"></label>
+  <button class="btn">تعيين</button>
+</form>{% endif %}
+</div>
+<div class="table-wrap"><table class="grid">
+<thead><tr><th>المستخدم</th><th>الاسم</th><th>الدور</th><th>الفرع</th><th>الحالة</th><th></th></tr></thead>
+<tbody>{% for u in users %}<tr class="{{ 'inactive' if not u.active }}"><td>{{ u.username }}</td><td>{{ u.full_name }}</td><td>{{ ROLE_LABELS[u.role] }}</td><td>{{ u.bname or 'كل الفروع' }}</td><td>{{ 'مفعّل' if u.active else 'موقوف' }}</td><td><a href="{{ url_for('main.admin_users', edit=u.id) }}">تعديل</a></td></tr>{% endfor %}</tbody>
+</table></div>
+
+{% elif section == 'branches' %}
+<div class="table-wrap"><table class="grid">
+<thead><tr><th>#</th><th>اسم الفرع</th><th>مفعّل</th><th></th></tr></thead>
+<tbody>{% for b in branches %}<tr>
+<td>{{ b.id }}</td><td><input name="name" form="bf{{ b.id }}" value="{{ b.name }}" required></td>
+<td><input type="checkbox" name="active" form="bf{{ b.id }}" value="1" {{ 'checked' if b.active }}></td>
+<td><form id="bf{{ b.id }}" method="post">{{ csrf_field() }}<input type="hidden" name="id" value="{{ b.id }}"><button class="btn small">حفظ</button></form></td></tr>{% endfor %}</tbody>
+</table></div>
+<form method="post" class="card form narrow">{{ csrf_field() }}<h2>فرع جديد</h2><label>الاسم<input name="name" required></label><button class="btn primary">إضافة</button></form>
+
+{% elif section == 'settings' %}
+<form method="post" class="card form narrow">
+  {{ csrf_field() }}
+  <label>اسم الصيدلية (يظهر في ملفات Excel)<input name="pharmacy_name" value="{{ s.pharmacy_name }}"></label>
+  <label>مدة التسجيل المتأخر المسموحة للبائع (ساعات)<input name="late_window_hours" inputmode="numeric" value="{{ s.late_window_hours }}"></label>
+  <fieldset><legend>تذكير تجديد الاستضافة (PythonAnywhere المجاني)</legend>
+  <label class="check"><input type="checkbox" name="hosting_reminder_enabled" value="1" {{ 'checked' if s.hosting_reminder_enabled == '1' }}> تفعيل التذكير (ألغِه عند الاشتراك المدفوع)</label>
+  <label>تاريخ انتهاء الاستضافة<input type="date" name="hosting_expiry_date" value="{{ s.hosting_expiry_date }}"></label>
+  <label>التنبيه قبل (أيام)<input name="hosting_reminder_days" inputmode="numeric" value="{{ s.hosting_reminder_days }}"></label>
+  </fieldset>
+  <button class="btn primary">حفظ</button>
+</form>
+
+{% elif section == 'backup' %}
+<div class="grid2">
+<div class="card">
+  <h2>نسخة احتياطية كاملة</h2>
+  <p>آخر تنزيل: <b><bdi dir="ltr">{{ last or 'لم يتم' }}</bdi></b></p>
+  <form method="post" action="{{ url_for('main.admin_backup_db') }}">{{ csrf_field() }}<button class="btn primary">تنزيل قاعدة البيانات (.sqlite3)</button></form>
+  <form method="post" action="{{ url_for('main.admin_backup_excel') }}">{{ csrf_field() }}<button class="btn">تنزيل كل الجداول (Excel)</button></form>
+  <form method="post" action="{{ url_for('main.admin_backup_images') }}">{{ csrf_field() }}<button class="btn">تنزيل مجلد صور الروشتات (zip للاسترجاع)</button></form>
+  <p class="hint">ملف قاعدة البيانات لا يحتوي على صور الروشتات. نزّل ملف الصور أيضًا واحتفظ بهما معًا.</p>
+  <p class="hint">نسخ تلقائية يومية على الخادم (آخر 14): {{ autos|length }}{% if autos %} — أحدثها {{ autos[0] }}{% endif %}</p>
+</div>
+<div class="card">
+  <h2>المساحة</h2>
+  <div class="meter {{ 'over' if pct >= 70 }}"><span style="width: {{ [pct, 100]|min }}%"></span></div>
+  <p>المستخدم: <b>{{ (used / 1048576)|round(1) }} MB</b> من {{ (quota / 1048576)|int }} MB ({{ pct }}%)</p>
+  {% if pct >= 70 %}<p class="flash error">تحذير: المساحة تجاوزت 70%. أرشف صور الروشتات القديمة واحذفها.</p>{% endif %}
+  <p>صور الروشتات: <b>{{ (uploads / 1048576)|round(1) }} MB</b> ({{ imgs.n }} صورة، غير مؤرشفة {{ imgs.unarchived or 0 }}) · قاعدة البيانات: {{ (dbsize / 1048576)|round(2) }} MB</p>
+</div>
+</div>
+<div class="grid2">
+<form method="post" action="{{ url_for('main.admin_images_archive') }}" class="card form">
+  {{ csrf_field() }}<h2>أرشفة صور الروشتات</h2>
+  <p class="hint">ينزّل ملف zip بالصور (باسم رقم القيد والتاريخ) ويعلّمها كمؤرشفة.</p>
+  <div class="row"><label>من<input type="date" name="from"></label><label>إلى<input type="date" name="to"></label></div>
+  <button class="btn">تنزيل الأرشيف</button>
+</form>
+<form method="post" action="{{ url_for('main.admin_images_delete') }}" class="card form" data-confirm="سيتم حذف ملفات الصور المؤرشفة نهائيًا من الخادم. متأكد؟">
+  {{ csrf_field() }}<h2>حذف الصور المؤرشفة القديمة</h2>
+  <p class="hint">يحذف فقط الصور التي تم تنزيلها في أرشيف. يبقى في سجل البيع أن الروشتة كانت مرفقة وتمت أرشفتها.</p>
+  <label>حذف الصور الأقدم من<input type="date" name="before" required></label>
+  <label>للتأكيد اكتب كلمة <b>حذف</b><input name="confirm" required autocomplete="off"></label>
+  <button class="btn danger">حذف</button>
+</form>
+</div>
+
+{% elif section == 'audit' %}
+<form method="get" class="filters"><input type="search" name="q" value="{{ q }}" placeholder="بحث في السجل"><button class="btn">بحث</button></form>
+<div class="table-wrap"><table class="grid compact">
+<thead><tr><th>الوقت</th><th>المستخدم</th><th>العملية</th><th>التفاصيل</th><th>IP</th></tr></thead>
+<tbody>{% for r in rows %}<tr><td class="nowrap"><bdi dir="ltr">{{ r.at }}</bdi></td><td>{{ r.username or '' }}</td><td>{{ r.action }}</td><td>{{ r.details }}</td><td>{{ r.ip or '' }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+{% endblock %}

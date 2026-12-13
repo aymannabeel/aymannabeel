@@ -1,0 +1,378 @@
+"""Stock ledger: the only code that inserts movements. Balances are always SUM(qty)."""
+import datetime as dt
+import re
+
+import db
+
+TYPE_LABELS = {
+    "opening": "رصيد افتتاحي", "receipt": "وارد", "sale": "بيع", "return": "مرتجع من عميل",
+    "transfer_out": "تحويل صادر", "transfer_in": "تحويل وارد", "adjustment": "تسوية جرد",
+    "disposal": "إعدام / تالف / منتهي", "reversal": "عكس قيد",
+}
+SIGN = {"opening": 1, "receipt": 1, "return": 1, "transfer_in": 1,
+        "sale": -1, "transfer_out": -1, "disposal": -1}
+LATE_ALLOWED = {"sale", "receipt"}
+
+GOVERNORATES = [
+    "القاهرة", "الجيزة", "الإسكندرية", "القليوبية", "الشرقية", "الدقهلية", "الغربية",
+    "المنوفية", "البحيرة", "كفر الشيخ", "دمياط", "بورسعيد", "الإسماعيلية", "السويس",
+    "الفيوم", "بني سويف", "المنيا", "أسيوط", "سوهاج", "قنا", "الأقصر", "أسوان",
+    "البحر الأحمر", "الوادي الجديد", "مطروح", "شمال سيناء", "جنوب سيناء",
+]
+
+_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+
+
+class LedgerError(Exception):
+    """User-facing (Arabic) validation / business-rule error."""
+
+
+def digits(s):
+    """Arabic-Indic -> ASCII digits, drop spaces and dashes."""
+    return re.sub(r"[\s\-]", "", (s or "").translate(_DIGITS))
+
+
+def parse_qty(raw, allow_zero=False):
+    s = digits(str(raw if raw is not None else ""))
+    if not re.fullmatch(r"\d{1,6}", s):
+        raise LedgerError("الكمية يجب أن تكون رقمًا صحيحًا")
+    q = int(s)
+    if q == 0 and not allow_zero:
+        raise LedgerError("الكمية يجب أن تكون أكبر من صفر")
+    return q
+
+
+def check_phone(raw, landline_ok=False):
+    p = digits(raw)
+    if re.fullmatch(r"01[0125]\d{8}", p):
+        return p
+    if landline_ok and re.fullmatch(r"0\d{7,9}", p):
+        return p
+    raise LedgerError("رقم الموبايل غير صحيح (11 رقم يبدأ بـ 010 أو 011 أو 012 أو 015)"
+                      if not landline_ok else "رقم التليفون غير صحيح")
+
+
+def check_national_id(raw):
+    n = digits(raw)
+    if not re.fullmatch(r"\d{14}", n):
+        raise LedgerError("الرقم القومي يجب أن يكون 14 رقمًا")
+    if n[0] not in "23":
+        raise LedgerError("الرقم القومي غير صحيح (أول رقم يجب أن يكون 2 أو 3)")
+    try:
+        born = dt.date((1900 if n[0] == "2" else 2000) + int(n[1:3]), int(n[3:5]), int(n[5:7]))
+    except ValueError:
+        raise LedgerError("تاريخ الميلاد داخل الرقم القومي غير صحيح") from None
+    if born > db.now().date():
+        raise LedgerError("تاريخ الميلاد داخل الرقم القومي في المستقبل")
+    return n
+
+
+def parse_date(raw, label):
+    s = digits(raw)
+    if not s:
+        return None
+    try:
+        return dt.date.fromisoformat(s).isoformat()
+    except ValueError:
+        raise LedgerError(f"{label}: تاريخ غير صحيح") from None
+
+
+def business_time(con, role, raw, allowed=True):
+    """Return (moved_at str, is_late). Future refused; sellers limited to the late window."""
+    n = db.now()
+    raw = digits(raw).replace("T", " ") if raw else ""
+    if not raw:
+        return n.strftime(db.FMT), 0
+    if not allowed:
+        raise LedgerError("لا يمكن التسجيل بتاريخ سابق لهذا النوع من الحركات")
+    try:
+        t = dt.datetime.fromisoformat(raw).replace(tzinfo=None, microsecond=0)
+    except ValueError:
+        raise LedgerError("تاريخ ووقت التسجيل المتأخر غير صحيح") from None
+    if t > n + dt.timedelta(minutes=2):
+        raise LedgerError("لا يمكن التسجيل بتاريخ أو وقت في المستقبل")
+    hours = int(db.get_setting(con, "late_window_hours") or 24)
+    if role == "seller" and t < n - dt.timedelta(hours=hours):
+        raise LedgerError(f"البائع يمكنه التسجيل المتأخر حتى {hours} ساعة فقط. اطلب من الصيدلي تسجيلها")
+    return t.strftime(db.FMT), int(t < n - dt.timedelta(minutes=10))
+
+
+def balance(con, branch_id, drug_id, before=None):
+    sql = "SELECT COALESCE(SUM(qty),0) FROM movements WHERE branch_id=? AND drug_id=?"
+    args = [branch_id, drug_id]
+    if before:
+        sql += " AND moved_at < ?"
+        args.append(before)
+    return con.execute(sql, args).fetchone()[0]
+
+
+def balances(con, branch_id=None, upto=None):
+    """{(branch_id, drug_id): qty}."""
+    sql, args = "SELECT branch_id, drug_id, SUM(qty) q FROM movements WHERE 1=1", []
+    if branch_id is not None:
+        sql += " AND branch_id=?"
+        args.append(branch_id)
+    if upto:
+        sql += " AND moved_at <= ?"
+        args.append(upto)
+    sql += " GROUP BY branch_id, drug_id"
+    return {(r["branch_id"], r["drug_id"]): r["q"] for r in con.execute(sql, args)}
+
+
+def _claim_nonce(con, nonce):
+    if not nonce:
+        return
+    try:
+        con.execute("INSERT INTO submissions(nonce, at) VALUES(?, ?)", (nonce, db.now_s()))
+    except Exception:
+        raise LedgerError("تم تسجيل هذه العملية بالفعل (ضغطة مكررة)") from None
+
+
+def _active(con, table, id_, label):
+    row = con.execute(f"SELECT * FROM {table} WHERE id=? AND active=1", (id_,)).fetchone()
+    if not row:
+        raise LedgerError(f"{label} غير موجود أو غير مفعّل")
+    return row
+
+
+COLS = ("branch_id drug_id type qty moved_at created_at created_by is_late notes reversal_of "
+        "linked_id stocktake_id customer_name customer_phone national_id governorate address "
+        "doctor_name rx_date rx_image supplier invoice_no batch_no expiry_date").split()
+
+
+def _insert(con, **f):
+    f.setdefault("created_at", db.now_s())
+    f.setdefault("moved_at", f["created_at"])
+    f.setdefault("notes", "")
+    keys = [k for k in COLS if k in f]
+    cur = con.execute(f"INSERT INTO movements({','.join(keys)}) VALUES({','.join('?' * len(keys))})",
+                      [f[k] for k in keys])
+    return cur.lastrowid
+
+
+def _need_stock(con, branch_id, drug_id, qty):
+    bal = balance(con, branch_id, drug_id)
+    if qty > bal:
+        raise LedgerError(f"الكمية المطلوبة ({qty}) أكبر من الرصيد المتاح ({bal})")
+
+
+def validate_fields(mtype, data):
+    """Type-specific fields from a raw form dict -> clean dict."""
+    g = lambda k: (data.get(k) or "").strip()
+    out = {}
+    if mtype == "sale":
+        if len(g("customer_name")) < 2:
+            raise LedgerError("اسم العميل مطلوب")
+        if g("governorate") not in GOVERNORATES:
+            raise LedgerError("اختر المحافظة")
+        out.update(customer_name=g("customer_name"),
+                   customer_phone=check_phone(g("customer_phone"), bool(data.get("landline"))),
+                   national_id=check_national_id(g("national_id")),
+                   governorate=g("governorate"),
+                   address=g("address") or None, doctor_name=g("doctor_name") or None,
+                   rx_date=parse_date(g("rx_date"), "تاريخ الروشتة"))
+        if out["rx_date"] and out["rx_date"] > db.now().date().isoformat():
+            raise LedgerError("تاريخ الروشتة في المستقبل")
+    elif mtype == "receipt":
+        if not g("supplier"):
+            raise LedgerError("اسم المورد مطلوب")
+        out.update(supplier=g("supplier"), invoice_no=g("invoice_no") or None,
+                   batch_no=g("batch_no") or None,
+                   expiry_date=parse_date(g("expiry_date"), "تاريخ الصلاحية"))
+    elif mtype == "return":
+        if len(g("customer_name")) < 2:
+            raise LedgerError("اسم العميل مطلوب للمرتجع")
+        out.update(customer_name=g("customer_name"),
+                   customer_phone=digits(g("customer_phone")) or None)
+    elif mtype == "disposal" and not g("notes"):
+        raise LedgerError("سبب الإعدام / التلف مطلوب")
+    return out
+
+
+def post(con, user, branch_id, mtype, data, nonce=None, rx_image=None):
+    """Record a single-branch movement (sale, receipt, return, disposal, opening).
+    Returns (movement_id, new_balance)."""
+    if mtype not in SIGN or mtype.startswith("transfer"):
+        raise LedgerError("نوع حركة غير صحيح")
+    qty = parse_qty(data.get("qty"))
+    fields = validate_fields(mtype, data)
+    moved_at, is_late = business_time(con, user["role"], data.get("moved_at"), mtype in LATE_ALLOWED)
+    drug_id = int(digits(str(data.get("drug_id") or "0")) or 0)
+    with db.immediate(con):
+        _claim_nonce(con, nonce)
+        _active(con, "branches", branch_id, "الفرع")
+        _active(con, "drugs", drug_id, "الصنف")
+        if SIGN[mtype] < 0:
+            _need_stock(con, branch_id, drug_id, qty)
+        mid = _insert(con, branch_id=branch_id, drug_id=drug_id, type=mtype, qty=SIGN[mtype] * qty,
+                      moved_at=moved_at, is_late=is_late, created_by=user["id"],
+                      notes=(data.get("notes") or "").strip(),
+                      rx_image=rx_image if mtype == "sale" else None, **fields)
+        return mid, balance(con, branch_id, drug_id)
+
+
+def transfer(con, user, from_branch, to_branch, drug_id, qty_raw, notes="", nonce=None):
+    qty = parse_qty(qty_raw)
+    if int(from_branch) == int(to_branch):
+        raise LedgerError("اختر فرعًا مختلفًا للتحويل")
+    with db.immediate(con):
+        _claim_nonce(con, nonce)
+        src = _active(con, "branches", from_branch, "الفرع")
+        dst = _active(con, "branches", to_branch, "الفرع المحوَّل إليه")
+        _active(con, "drugs", drug_id, "الصنف")
+        _need_stock(con, src["id"], drug_id, qty)
+        t = db.now_s()
+        out_id = _insert(con, branch_id=src["id"], drug_id=drug_id, type="transfer_out", qty=-qty,
+                         created_at=t, created_by=user["id"], notes=f"إلى {dst['name']}. {notes}".strip())
+        in_id = _insert(con, branch_id=dst["id"], drug_id=drug_id, type="transfer_in", qty=qty,
+                        created_at=t, created_by=user["id"], linked_id=out_id,
+                        notes=f"من {src['name']}. {notes}".strip())
+        return out_id, in_id
+
+
+def get_movement(con, mid):
+    return con.execute("""SELECT m.*, r.id AS reversed_by FROM movements m
+                          LEFT JOIN movements r ON r.reversal_of = m.id WHERE m.id=?""", (mid,)).fetchone()
+
+
+def reverse(con, user, mid, reason, allowed_branch=None):
+    """Post compensating movement(s). allowed_branch=None means any branch (admin).
+    Transfers are reversed as a pair, which touches two branches, so admin only."""
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        raise LedgerError("سبب العكس مطلوب")
+    with db.immediate(con):
+        m = get_movement(con, mid)
+        if not m or (allowed_branch is not None and m["branch_id"] != allowed_branch):
+            raise LedgerError("الحركة غير موجودة")
+        if m["type"] == "reversal":
+            raise LedgerError("لا يمكن عكس قيد عكس")
+        if m["reversed_by"]:
+            raise LedgerError("هذه الحركة تم عكسها من قبل")
+        legs = [m]
+        if m["type"] in ("transfer_out", "transfer_in"):
+            if allowed_branch is not None:
+                raise LedgerError("عكس التحويلات بين الفروع للمدير فقط")
+            other = con.execute("SELECT * FROM movements WHERE id=? OR linked_id=?",
+                                (m["linked_id"] or 0, m["id"])).fetchone()
+            legs.append(other)
+        ids = []
+        for leg in legs:
+            if leg["qty"] > 0:
+                _need_stock(con, leg["branch_id"], leg["drug_id"], leg["qty"])
+            ids.append(_insert(con, branch_id=leg["branch_id"], drug_id=leg["drug_id"], type="reversal",
+                               qty=-leg["qty"], created_by=user["id"], reversal_of=leg["id"],
+                               notes=reason))
+        db.audit(con, user, "reverse", f"عكس الحركة #{mid} ({TYPE_LABELS[m['type']]}): {reason}")
+        return ids
+
+
+def stocktake(con, user, branch_id, lines, notes="", nonce=None):
+    """lines: [(drug_id, expected_system_qty, counted_raw, reason)]; blank counted = not counted.
+    Posts one adjustment movement per non-zero difference."""
+    clean, errors = [], []
+    names = {r["id"]: r["trade_name"] for r in con.execute("SELECT id, trade_name FROM drugs")}
+    for drug_id, expected, counted_raw, reason in lines:
+        if not digits(counted_raw):
+            continue
+        try:
+            counted = parse_qty(counted_raw, allow_zero=True)
+        except LedgerError:
+            errors.append(f"{names.get(drug_id)}: الكمية المعدودة غير صحيحة")
+            continue
+        if counted != int(expected) and not (reason or "").strip():
+            errors.append(f"{names.get(drug_id)}: يوجد فرق ويجب كتابة السبب")
+        clean.append((drug_id, int(expected), counted, (reason or "").strip()))
+    if errors:
+        raise LedgerError(" — ".join(errors))
+    if not clean:
+        raise LedgerError("لم يتم إدخال أي كمية معدودة")
+    with db.immediate(con):
+        _claim_nonce(con, nonce)
+        _active(con, "branches", branch_id, "الفرع")
+        changed = [names[d] for d, exp, _, _ in clean if balance(con, branch_id, d) != exp]
+        if changed:
+            raise LedgerError("تغيّر رصيد بعض الأصناف أثناء الجرد (تم بيع أو استلام): "
+                              + "، ".join(changed) + ". راجع الكميات وأعد الحفظ.")
+        t = db.now_s()
+        st_id = con.execute("INSERT INTO stocktakes(branch_id, taken_at, created_by, notes) VALUES(?,?,?,?)",
+                            (branch_id, t, user["id"], notes.strip())).lastrowid
+        for drug_id, system, counted, reason in clean:
+            diff = counted - system
+            mid = None
+            if diff:
+                mid = _insert(con, branch_id=branch_id, drug_id=drug_id, type="adjustment", qty=diff,
+                              created_at=t, created_by=user["id"], stocktake_id=st_id,
+                              notes=f"جرد #{st_id}: {reason}")
+            con.execute("""INSERT INTO stocktake_lines(stocktake_id, drug_id, system_qty, counted_qty,
+                           diff, reason, movement_id) VALUES(?,?,?,?,?,?,?)""",
+                        (st_id, drug_id, system, counted, diff, reason, mid))
+        db.audit(con, user, "stocktake", f"جرد #{st_id} فرع {branch_id}، {len(clean)} صنف")
+        return st_id
+
+
+MOVEMENT_SELECT = """
+SELECT m.*, d.code, d.trade_name, d.strength, d.unit, b.name AS branch_name,
+       u.full_name AS user_name, r.id AS reversed_by, r.notes AS reversal_reason,
+       o.type AS orig_type, s.archived_at AS rx_archived_at, s.deleted_at AS rx_deleted_at
+FROM movements m
+JOIN drugs d ON d.id = m.drug_id
+JOIN branches b ON b.id = m.branch_id
+JOIN users u ON u.id = m.created_by
+LEFT JOIN movements r ON r.reversal_of = m.id
+LEFT JOIN movements o ON o.id = m.reversal_of
+LEFT JOIN rx_image_status s ON s.movement_id = m.id
+"""
+
+
+def query_movements(con, branch_id=None, date_from=None, date_to=None, drug_id=None, mtype=None,
+                    q=None, limit=None, today_activity=None):
+    sql, args = MOVEMENT_SELECT + " WHERE 1=1", []
+    if branch_id is not None:
+        sql += " AND m.branch_id = ?"; args.append(branch_id)
+    if date_from:
+        sql += " AND m.moved_at >= ?"; args.append(date_from + " 00:00:00")
+    if date_to:
+        sql += " AND m.moved_at <= ?"; args.append(date_to + " 23:59:59")
+    if today_activity:  # business date today OR entered today
+        sql += " AND (substr(m.moved_at,1,10) = ? OR substr(m.created_at,1,10) = ?)"
+        args += [today_activity, today_activity]
+    if drug_id:
+        sql += " AND m.drug_id = ?"; args.append(drug_id)
+    if mtype:
+        sql += " AND m.type = ?"; args.append(mtype)
+    if q:
+        sql += " AND (m.customer_name LIKE ? OR m.customer_phone LIKE ? OR m.national_id LIKE ?)"
+        args += [f"%{q}%", f"%{digits(q)}%", f"%{digits(q)}%"]
+    if limit:  # newest `limit` rows, shown oldest-first
+        sql = (f"SELECT * FROM ({sql} ORDER BY m.moved_at DESC, m.id DESC LIMIT {int(limit)}) "
+               "ORDER BY moved_at, id")
+    else:
+        sql += " ORDER BY m.moved_at, m.id"
+    return con.execute(sql, args).fetchall()
+
+
+def item_card(con, branch_id, drug_id, date_from=None, date_to=None):
+    """(opening balance before period, rows with running balance, closing)."""
+    opening = balance(con, branch_id, drug_id, before=(date_from + " 00:00:00") if date_from else None) \
+        if date_from else 0
+    rows, run = [], opening
+    for m in query_movements(con, branch_id, date_from, date_to, drug_id):
+        run += m["qty"]
+        rows.append((m, run))
+    return opening, rows, run
+
+
+def expiring(con, branch_id=None, days=90):
+    """Receipt batches expiring within `days` (or already expired) where the branch still has stock."""
+    limit = (db.now().date() + dt.timedelta(days=days)).isoformat()
+    sql = """SELECT m.branch_id, b.name branch_name, d.trade_name, d.code, m.batch_no, m.expiry_date,
+                    m.qty, (SELECT SUM(qty) FROM movements x WHERE x.branch_id=m.branch_id
+                            AND x.drug_id=m.drug_id) AS stock
+             FROM movements m JOIN drugs d ON d.id=m.drug_id JOIN branches b ON b.id=m.branch_id
+             LEFT JOIN movements r ON r.reversal_of = m.id
+             WHERE m.type='receipt' AND r.id IS NULL AND m.expiry_date IS NOT NULL AND m.expiry_date <= ?"""
+    args = [limit]
+    if branch_id is not None:
+        sql += " AND m.branch_id=?"; args.append(branch_id)
+    return [r for r in con.execute(sql + " ORDER BY m.expiry_date", args) if (r["stock"] or 0) > 0]

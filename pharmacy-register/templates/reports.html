@@ -1,0 +1,23 @@
+{% extends 'base.html' %}{% from '_macros.html' import movements_table with context %}
+{% block title %}التقارير{% endblock %}
+{% block content %}
+<h1>التقارير</h1>
+<form method="get" class="card filters" id="report-filters">
+  {% if g.user.role == 'admin' %}<label>الفرع<select name="branch"><option value="all">كل الفروع</option>{% for b in branches %}<option value="{{ b.id }}" {{ 'selected' if b.id == f.branch_id }}>{{ b.name }}</option>{% endfor %}</select></label>{% endif %}
+  <label>من<input type="date" name="from" value="{{ f.date_from or '' }}"></label>
+  <label>إلى<input type="date" name="to" value="{{ f.date_to or '' }}"></label>
+  <label>الصنف<select name="drug_id"><option value="">الكل</option>{% for d in drugs %}<option value="{{ d.id }}" {{ 'selected' if d.id == f.drug_id }}>{{ d.trade_name }} ({{ d.code }})</option>{% endfor %}</select></label>
+  <label>نوع الحركة<select name="type"><option value="">الكل</option>{% for k, v in TYPE_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if k == f.mtype }}>{{ v }}</option>{% endfor %}</select></label>
+  <label>بحث عميل (اسم / تليفون / رقم قومي)<input name="q" value="{{ f.q or '' }}"></label>
+  <button class="btn primary">عرض</button>
+</form>
+{% set qs = request.args.to_dict() %}
+<div class="exports">
+  <a class="btn" href="{{ url_for('main.export', kind='sales', **qs) }}">سجل المبيعات للتفتيش (Excel)</a>
+  <a class="btn" href="{{ url_for('main.export', kind='register', **qs) }}">دفتر الأصناف (Excel)</a>
+  <a class="btn" href="{{ url_for('main.export', kind='stock', **qs) }}">ملخص الأرصدة (Excel)</a>
+  <a class="btn" href="{{ url_for('main.export', kind='stocktake', **qs) }}">تقرير الجرد (Excel)</a>
+</div>
+<p class="hint">يعرض آخر 500 حركة مطابقة. ملف Excel يشمل كل الحركات في الفترة.</p>
+{{ movements_table(rows, request.full_path, show_branch=(f.branch_id is none)) }}
+{% endblock %}
