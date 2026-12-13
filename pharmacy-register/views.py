@@ -15,7 +15,8 @@ import db
 import exports
 import ledger
 import storage
-from app import client_ip, create_user, get_db, login_required, scope_branch
+from app import (LOCK_WINDOW_MIN, client_ip, create_user, get_db, ip_locked, login_required, scope_branch,
+                 user_lock_minutes)
 from ledger import GOVERNORATES, TYPE_LABELS, LedgerError
 
 bp = Blueprint("main", __name__)
@@ -74,6 +75,7 @@ def audit(action, details=""):
 def banners():
     out = {"TYPE_LABELS": TYPE_LABELS, "banners": [], "dfmt": ledger.dfmt, "mfmt": ledger.mfmt,
            "entered": ledger.entered_text, "fmt_qty": ledger.fmt_qty,
+           "ddiff": ledger.ddiff, "diff_kind": ledger.diff_kind,
            "stopped_codes": lambda branch_id: barcodes.stopped_codes(get_db(), branch_id),
            "BC_KINDS": barcodes.KINDS}
     u = g.get("user")
@@ -117,16 +119,17 @@ def login():
     if request.method == "POST":
         con, ip = get_db(), client_ip()
         username = (request.form.get("username") or "").strip()
-        since = (db.now() - dt.timedelta(minutes=15)).strftime(db.FMT)
-        fu = con.execute("SELECT COUNT(*) FROM login_failures WHERE username=? COLLATE NOCASE AND at>=?",
-                         (username, since)).fetchone()[0]
-        fi = con.execute("SELECT COUNT(*) FROM login_failures WHERE ip=? AND at>=?", (ip, since)).fetchone()[0]
-        if fu >= 5 or fi >= 30:
+        if user_lock_minutes(con, username) or ip_locked(con, ip):
             db.audit(con, None, "login_locked", username, ip)
-            error = "تم إيقاف الدخول مؤقتًا بسبب محاولات خاطئة متكررة. حاول بعد 15 دقيقة."
+            error = f"تم إيقاف الدخول مؤقتًا بسبب محاولات خاطئة متكررة. حاول بعد {LOCK_WINDOW_MIN} دقيقة."
         else:
-            u = con.execute("SELECT * FROM users WHERE username=? AND active=1", (username,)).fetchone()
-            if u and check_password_hash(u["password_hash"], request.form.get("password") or ""):
+            u = con.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
+            ok = bool(u) and check_password_hash(u["password_hash"], request.form.get("password") or "")
+            if ok and not u["active"]:
+                # Only revealed with the correct password, so it cannot be used to probe usernames.
+                db.audit(con, None, "login_inactive", username, ip)
+                return render_template("login.html", error="الحساب موقوف، راجع المدير"), 403
+            if ok:
                 con.execute("DELETE FROM login_failures WHERE username=? COLLATE NOCASE", (username,))
                 session.clear()
                 session.permanent = True
@@ -343,7 +346,9 @@ def item_card(drug_id):
     f, t = date_arg("from"), date_arg("to")
     opening, rows, closing = ledger.item_card(con, branch_id, drug_id, f, t)
     codes = barcodes.codes_by_drug(con, branch_id).get(drug_id, {})
+    current = ledger.balance(con, branch_id, drug_id)
     return render_template("item_card.html", drug=drug, codes=codes, opening=opening, rows=rows, closing=closing,
+                           current=current,
                            branch_id=branch_id, branch_name=branch_name(branch_id), branches=branches(),
                            date_from=f, date_to=t)
 
@@ -639,8 +644,10 @@ def admin_users():
             if fm.get("id"):
                 uid = int(fm["id"])
                 active = 1 if fm.get("active") else 0
-                if uid == g.user["id"] and (not active or role != "admin"):
-                    raise LedgerError("لا يمكنك إيقاف حسابك أو تغيير دورك")
+                cur = con.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone() or abort(404)
+                if not active or role != "admin":
+                    if cur["id"] == g.user["id"] or (cur["role"] == "admin" and cur["active"]):
+                        _check_can_stop(con, cur)
                 con.execute("UPDATE users SET full_name=?, role=?, branch_id=?, active=? WHERE id=?",
                             (fm["full_name"].strip(), role, None if role == "admin" else bid, active, uid))
                 audit("user_update", f"#{uid} دور={role} فرع={bid} نشط={active}")
@@ -658,8 +665,48 @@ def admin_users():
         return redirect(url_for("main.admin_users"))
     users = con.execute("""SELECT u.*, b.name bname FROM users u LEFT JOIN branches b ON b.id=u.branch_id
                            ORDER BY u.active DESC, u.role, u.username""").fetchall()
+    locks = {u["id"]: user_lock_minutes(con, u["username"]) for u in users}
     edit = con.execute("SELECT * FROM users WHERE id=?", (request.args.get("edit", type=int),)).fetchone()
-    return admin_page("users", users=users, edit=edit)
+    return admin_page("users", users=users, edit=edit, locks=locks)
+
+
+def _check_can_stop(con, u):
+    """Refuse to stop (or demote) yourself or the last active admin."""
+    if u["id"] == g.user["id"]:
+        raise LedgerError("لا يمكنك إيقاف حسابك أو تغيير دورك")
+    if u["role"] == "admin" and u["active"] and con.execute(
+            "SELECT COUNT(*) FROM users WHERE role='admin' AND active=1").fetchone()[0] <= 1:
+        raise LedgerError("لا يمكن إيقاف آخر مدير نشط")
+
+
+@bp.route("/admin/users/<int:uid>/active", methods=["POST"])
+@login_required(*ADMIN)
+def admin_user_active(uid):
+    con = get_db()
+    try:
+        with db.immediate(con):
+            u = con.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone() or abort(404)
+            new = 0 if u["active"] else 1
+            if not new:
+                _check_can_stop(con, u)
+            con.execute("UPDATE users SET active=? WHERE id=?", (new, uid))
+            audit("user_stop" if not new else "user_start", u["username"])
+        flash(f"تم {'إيقاف' if not new else 'تشغيل'} حساب {u['username']}", "ok")
+    except LedgerError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("main.admin_users"))
+
+
+@bp.route("/admin/users/<int:uid>/unlock", methods=["POST"])
+@login_required(*ADMIN)
+def admin_user_unlock(uid):
+    con = get_db()
+    u = con.execute("SELECT username FROM users WHERE id=?", (uid,)).fetchone() or abort(404)
+    # Every failure row recorded with this username, which also removes its share of the per-IP count.
+    n = con.execute("DELETE FROM login_failures WHERE username=? COLLATE NOCASE", (u["username"],)).rowcount
+    audit("user_unlock", f"{u['username']} ({n} محاولة)")
+    flash(f"تم فك الحظر عن {u['username']}", "ok")
+    return redirect(url_for("main.admin_users"))
 
 
 @bp.route("/admin/users/<int:uid>/password", methods=["POST"])

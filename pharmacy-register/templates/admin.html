@@ -75,6 +75,11 @@
 </table></div>
 
 {% elif section == 'users' %}
+<ul class="role-legend card">
+  <li><b>بائع</b>بيع ووارد في فرعه فقط، عرض أرصدة فرعه، تسجيل متأخر حتى 24 ساعة (قابلة للتغيير)</li>
+  <li><b>صيدلي</b>ما سبق + مرتجع، إعدام، تحويل لفرع آخر، الجرد، التقارير والتصدير، عكس القيود، تسجيل متأخر بلا حد — لفرعه فقط</li>
+  <li><b>مدير</b>كل الفروع + الأصناف والمستخدمين والفروع والإعدادات والنسخ الاحتياطي وسجل المراجعة</li>
+</ul>
 <div class="grid2">
 <form method="post" class="card form">
   {{ csrf_field() }}<h2>{{ 'تعديل مستخدم: ' ~ edit.username if edit else 'مستخدم جديد' }}</h2>
@@ -96,7 +101,12 @@
 </div>
 <div class="table-wrap"><table class="grid">
 <thead><tr><th>المستخدم</th><th>الاسم</th><th>الدور</th><th>الفرع</th><th>الحالة</th><th></th></tr></thead>
-<tbody>{% for u in users %}<tr class="{{ 'inactive' if not u.active }}"><td>{{ u.username }}</td><td>{{ u.full_name }}</td><td>{{ ROLE_LABELS[u.role] }}</td><td>{{ u.bname or 'كل الفروع' }}</td><td>{{ 'مفعّل' if u.active else 'موقوف' }}</td><td><a href="{{ url_for('main.admin_users', edit=u.id) }}">تعديل</a></td></tr>{% endfor %}</tbody>
+<tbody>{% for u in users %}<tr class="{{ 'inactive' if not u.active }}"><td>{{ u.username }}</td><td>{{ u.full_name }}</td><td>{{ ROLE_LABELS[u.role] }}</td><td>{{ u.bname or 'كل الفروع' }}</td>
+<td>{% if not u.active %}<span class="ustat off">موقوف</span>{% elif locks[u.id] %}<span class="ustat locked">محظور مؤقتًا — يتبقى {{ locks[u.id] }} دقيقة</span>{% else %}<span class="ustat on">نشط</span>{% endif %}
+{% if locks[u.id] and not u.active %}<span class="ustat locked">محظور مؤقتًا — يتبقى {{ locks[u.id] }} دقيقة</span>{% endif %}</td>
+<td class="uactions"><a class="btn small" href="{{ url_for('main.admin_users', edit=u.id) }}">تعديل</a>
+{% if u.id != g.user.id %}<form method="post" action="{{ url_for('main.admin_user_active', uid=u.id) }}"{% if u.active %} data-confirm="إيقاف حساب {{ u.username }}؟"{% endif %}>{{ csrf_field() }}<button class="btn small {{ 'danger' if u.active else 'ok' }}">{{ 'إيقاف' if u.active else 'تشغيل' }}</button></form>{% endif %}
+{% if locks[u.id] %}<form method="post" action="{{ url_for('main.admin_user_unlock', uid=u.id) }}">{{ csrf_field() }}<button class="btn small">فك الحظر</button></form>{% endif %}</td></tr>{% endfor %}</tbody>
 </table></div>
 
 {% elif section == 'suppliers' %}

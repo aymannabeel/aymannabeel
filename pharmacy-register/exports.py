@@ -360,7 +360,7 @@ def stocktake_report(con, user, branch_id, branch_name, date_from=None, date_to=
         sql += " AND s.taken_at <= ?"; args.append(date_to + " 23:59:59")
     for r in con.execute(sql + " ORDER BY s.id, d.code", args):
         add_row(ws, [*list(r)[:6], ledger.dfmt(r, r["system_qty"]), ledger.dfmt(r, r["counted_qty"]),
-                     ledger.dfmt(r, r["diff"]), r["diff"], r["reason"]])
+                     ledger.ddiff(r, r["diff"]), r["diff"], r["reason"]])
     return save(wb)
 
 

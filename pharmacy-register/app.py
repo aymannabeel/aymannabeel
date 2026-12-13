@@ -2,11 +2,12 @@
 import datetime as dt
 import functools
 import hmac
+import math
 import os
 import secrets
 
 import click
-from flask import Flask, abort, g, redirect, request, session, url_for
+from flask import Flask, abort, flash, g, redirect, request, session, url_for
 from markupsafe import Markup
 from werkzeug.security import generate_password_hash
 
@@ -60,10 +61,15 @@ def create_app(test_config=None):
         g.user = None
         uid = session.get("uid")
         if uid:
-            u = get_db().execute("SELECT * FROM users WHERE id=? AND active=1", (uid,)).fetchone()
+            u = get_db().execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
             # A password reset or deactivation invalidates existing sessions.
             if u and hmac.compare_digest(session.get("pwv", ""), u["password_hash"][-16:]):
-                g.user = u
+                if u["active"]:
+                    g.user = u
+                else:
+                    session.clear()
+                    flash("الحساب موقوف", "error")
+                    return redirect(url_for("main.login"))
             else:
                 session.clear()
         if request.method == "POST":
@@ -140,6 +146,32 @@ def create_user(con, username, full_name, password, role, branch_id):
                           VALUES(?,?,?,?,?,?)""", (username.strip(), full_name.strip(),
                                                    generate_password_hash(password), role,
                                                    None if role == "admin" else branch_id, db.now_s())).lastrowid
+
+
+# Login lockout: one shared definition for the login route and the users screen.
+LOCK_USER_FAILS = 5     # failed attempts per username ...
+LOCK_IP_FAILS = 30      # ... or per IP address ...
+LOCK_WINDOW_MIN = 15    # ... inside this many minutes
+
+
+def lock_since():
+    return (db.now() - dt.timedelta(minutes=LOCK_WINDOW_MIN)).strftime(db.FMT)
+
+
+def user_lock_minutes(con, username):
+    """Minutes until the username-based lockout lifts (0 = not locked)."""
+    ats = [r[0] for r in con.execute("SELECT at FROM login_failures WHERE username=? COLLATE NOCASE AND at>=? "
+                                     "ORDER BY at", (username, lock_since()))]
+    if len(ats) < LOCK_USER_FAILS:
+        return 0
+    # Locked until enough of the oldest failures leave the window to bring the count below the threshold.
+    frees_at = dt.datetime.strptime(ats[len(ats) - LOCK_USER_FAILS], db.FMT) + dt.timedelta(minutes=LOCK_WINDOW_MIN)
+    return max(1, math.ceil((frees_at - db.now()).total_seconds() / 60))
+
+
+def ip_locked(con, ip):
+    return con.execute("SELECT COUNT(*) FROM login_failures WHERE ip=? AND at>=?",
+                       (ip, lock_since())).fetchone()[0] >= LOCK_IP_FAILS
 
 
 def csrf_token():

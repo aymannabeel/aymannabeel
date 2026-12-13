@@ -29,6 +29,13 @@
     return neg ? '-' + (parts.length > 1 ? '(' + t + ')' : t) : t;
   }
   window.fmtQty = fmtQty;
+  /* Same rules as ledger.fmt_diff / diff_kind: signed difference as RTL-friendly words. */
+  function fmtDiff(q, spm, main, sub) {
+    q = parseInt(q, 10) || 0;
+    if (q === 0) return 'مطابق';
+    return (q < 0 ? 'عجز ' : 'زيادة ') + fmtQty(Math.abs(q), spm, main, sub);
+  }
+  function diffKind(q) { return q < 0 ? 'short' : (q > 0 ? 'surplus' : 'match'); }
   function num(v) { return parseInt(ascii(v), 10) || 0; }
   /* ---- barcode / item-code scan: mirror of barcodes.parse_scan in Python (keep both in step) ---- */
   var GS = '\x1d', FIXED = { '01': 14, '02': 14, '11': 6, '12': 6, '13': 6, '15': 6, '16': 6, '17': 6, '20': 2 };
@@ -356,12 +363,14 @@
     var r = tr.querySelector('.reason'), d = tr.querySelector('.diff'), ds = tr.dataset;
     var upd = function () {
       if (ascii(cm.value).trim() === '' && (!cs || ascii(cs.value).trim() === '')) {
-        d.textContent = ''; r.required = false; tr.classList.remove('has-diff'); return;
+        d.textContent = ''; r.required = false; tr.classList.remove('has-diff', 'low'); return;
       }
       var diff = num(cm.value) * parseInt(ds.spm, 10) + (cs ? num(cs.value) : 0) - parseInt(ds.sys, 10);
-      d.textContent = diff === 0 ? '0' : (diff > 0 ? '+' : '') + fmtQty(diff, ds.spm, ds.main, ds.sub);
+      d.textContent = '';
+      d.appendChild(el('span', 'dq ' + diffKind(diff), fmtDiff(diff, ds.spm, ds.main, ds.sub)));
       r.required = diff !== 0;
-      tr.classList.toggle('has-diff', diff !== 0);
+      tr.classList.toggle('low', diff < 0);
+      tr.classList.toggle('has-diff', diff > 0);
     };
     cm.addEventListener('input', upd); if (cs) cs.addEventListener('input', upd); upd();
   });

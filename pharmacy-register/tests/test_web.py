@@ -215,7 +215,7 @@ def test_excel_exports(app, login, con):
 
     r = p.get("/reports/export/stocktake")
     ws, rows = _sheet_rows(r.data)
-    assert any(r[5] == "ترامادول" and r[8] == "-1 علبة" and r[9] == -1 and r[10] == "كسر" for r in rows)
+    assert any(r[5] == "ترامادول" and r[8] == "عجز 1 علبة" and r[9] == -1 and r[10] == "كسر" for r in rows)
 
     a = login("admin")
     ws, rows = _sheet_rows(a.get("/reports/export/stock?branch=all").data)

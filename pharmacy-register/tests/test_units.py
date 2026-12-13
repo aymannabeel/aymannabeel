@@ -20,6 +20,15 @@ def test_fmt_qty(q, spm, text):
     assert fmt_qty(q, spm, "علبة", "شريط") == text
 
 
+@pytest.mark.parametrize("q,spm,text,kind", [
+    (-5, 3, "عجز 1 علبة + 2 شريط", "short"), (5, 3, "زيادة 1 علبة + 2 شريط", "surplus"),
+    (0, 3, "مطابق", "match"), (-2, 1, "عجز 2 علبة", "short"), (3, 3, "زيادة 1 علبة", "surplus"),
+])
+def test_fmt_diff(q, spm, text, kind):
+    assert ledger.fmt_diff(q, spm, "علبة", "شريط") == text
+    assert ledger.diff_kind(q) == kind
+
+
 def test_receipt_and_sales_in_sub_units(con):
     s = user(con, "sellerA")
     mid, bal = ledger.post(con, s, 1, "receipt", receipt_data(drug_id=LYRICA, qty=2, qty_sub="5"))
@@ -100,7 +109,7 @@ def test_stocktake_mixed_units(app, login, con):
     p = user(con, "pharmA")
     opening(con, 1, LYRICA, 2)
     ledger.post(con, p, 1, "sale", sale_data(drug_id=LYRICA, qty=1, unit="sub"))  # 5 strips
-    with pytest.raises(LedgerError, match=r"يوجد فرق \(-1 شريط\)"):
+    with pytest.raises(LedgerError, match=r"يوجد فرق \(عجز 1 شريط\)"):
         ledger.stocktake(con, p, 1, [(LYRICA, 5, "1", "1", "")])
     st = ledger.stocktake(con, p, 1, [(LYRICA, 5, "1", "1", "شريط تالف")])
     line = con.execute("SELECT * FROM stocktake_lines WHERE stocktake_id=?", (st,)).fetchone()
@@ -116,7 +125,12 @@ def test_stocktake_mixed_units(app, login, con):
     r = c.post("/stocktake", {f"sys_{LYRICA}": "4", f"count_main_{LYRICA}": "1", f"count_sub_{LYRICA}": "",
                               f"reason_{LYRICA}": "عد"})
     assert r.status_code == 302 and ledger.balance(con, 1, LYRICA) == 3
-    assert "-1 شريط" in c.get(r.headers["Location"]).data.decode()
+    view = c.get(r.headers["Location"]).data.decode()
+    assert "عجز 1 شريط" in view and 'class="dq short"' in view and "-1 شريط" not in view
+    rows = [list(x) for x in load_workbook(io.BytesIO(c.get("/reports/export/stocktake").data))
+            .active.iter_rows(values_only=True)]
+    diffs = [(x[8], x[9]) for x in rows if x and x[5] and "يريكا" in str(x[5])]
+    assert ("عجز 1 شريط", -1) in diffs  # words in the text column, the sub-unit column stays a signed number
 
 
 def test_screens_show_mixed_units(app, login, con):
@@ -133,7 +147,10 @@ def test_screens_show_mixed_units(app, login, con):
     row = stock[stock.index("ليريكا"):]
     assert 'qty-link low' in row[:1500]  # 2 strips <= 1 box (3 strips) -> low
     card = s.get(f"/stock/item/{LYRICA}").data.decode()
-    assert "+2 علبة" in card and "-1 شريط" in card and "-1 علبة" in card and "1 علبة + 2 شريط" in card
+    plus, minus = '<bdi class="sgn">+</bdi>', '<bdi class="sgn">−</bdi>'  # sign isolated for RTL
+    assert plus + "2 علبة" in card and minus + "1 شريط" in card and minus + "1 علبة" in card
+    assert "1 علبة + 2 شريط" in card and 'class="item-sum"' in card and "الرصيد الحالي" in card
+    assert 'data-label="الرصيد بعد الحركة"' in card and "mv-cards" in card
     r = s.post("/sale", sale_data(drug_id=LYRICA, qty=1, unit="main"))
     assert r.status_code == 400 and "(1 علبة) أكبر من الرصيد المتاح (2 شريط)" in r.data.decode()
 

@@ -110,6 +110,25 @@ def fmt_qty(q, spm=1, main="علبة", sub="شريط"):
     return ("-" + (f"({text})" if len(parts) > 1 else text)) if neg else text
 
 
+def fmt_diff(q, spm=1, main="علبة", sub="شريط"):
+    """Signed difference (counted - system) as RTL-friendly words: 'عجز …' / 'زيادة …' / 'مطابق'."""
+    q = int(q or 0)
+    if q == 0:
+        return "مطابق"
+    return ("عجز " if q < 0 else "زيادة ") + fmt_qty(abs(q), spm, main, sub)
+
+
+def diff_kind(q):
+    """CSS hook for a difference: 'short' / 'surplus' / 'match'."""
+    q = int(q or 0)
+    return "short" if q < 0 else "surplus" if q > 0 else "match"
+
+
+def ddiff(drug, q):
+    """fmt_diff with the drug master's pack definition."""
+    return fmt_diff(q, drug["sub_per_main"], drug["main_unit"], drug["sub_unit"])
+
+
 def dfmt(drug, q):
     """Format with the drug master's current pack definition."""
     return fmt_qty(q, drug["sub_per_main"], drug["main_unit"], drug["sub_unit"])
@@ -389,7 +408,7 @@ def stocktake(con, user, branch_id, lines, notes="", nonce=None):
             continue
         counted = cm * d["sub_per_main"] + cs
         if counted != int(expected) and not (reason or "").strip():
-            errors.append(f"{d['trade_name']}: يوجد فرق ({dfmt(d, counted - int(expected))}) ويجب كتابة السبب")
+            errors.append(f"{d['trade_name']}: يوجد فرق ({ddiff(d, counted - int(expected))}) ويجب كتابة السبب")
         clean.append((d, int(expected), counted, (reason or "").strip()))
     if errors:
         raise LedgerError(" — ".join(errors))
