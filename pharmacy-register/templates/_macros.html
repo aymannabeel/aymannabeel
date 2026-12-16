@@ -1,13 +1,13 @@
 {% macro branch_switch(endpoint, branches, branch_id, allow_all=False) %}
 {% if g.user.role == 'admin' %}
 <form method="get" action="{{ url_for(endpoint) }}" class="branch-switch">
-  <label>الفرع
+  <label>{{ _('الفرع') }}
   <select name="branch" data-autosubmit>
-    {% if allow_all %}<option value="all" {{ 'selected' if branch_id is none }}>كل الفروع</option>{% endif %}
+    {% if allow_all %}<option value="all" {{ 'selected' if branch_id is none }}>{{ _('كل الفروع') }}</option>{% endif %}
     {% for b in branches %}<option value="{{ b.id }}" {{ 'selected' if b.id == branch_id }}>{{ b.name }}</option>{% endfor %}
   </select></label>
   {% for k, v in kwargs.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
-  <noscript><button class="btn small">عرض</button></noscript>
+  <noscript><button class="btn small">{{ _('عرض') }}</button></noscript>
 </form>
 {% endif %}
 {% endmacro %}
@@ -16,12 +16,12 @@
 
 {% macro drug_picker(drugs, branch_id, selected=None, autofocus=False) %}
 <div class="picker" data-picker data-branch="{{ branch_id }}" {{ 'data-autofocus' if autofocus }}>
-  <label for="drug-search">الصنف</label>
-  <input id="drug-search" type="search" class="search" placeholder="امسح الباركود أو اكتب اسم الصنف / الكود" autocomplete="off" enterkeyhint="search">
+  <label for="drug-search">{{ _('الصنف') }}</label>
+  <input id="drug-search" type="search" class="search" placeholder="{{ _('امسح الباركود أو اكتب اسم الصنف / الكود') }}" autocomplete="off" enterkeyhint="search">
   {{ stopped_json(branch_id) }}
   <input type="hidden" name="drug_id" value="{{ selected or '' }}" required>
-  <div class="picked" hidden><span class="pname"></span> <span class="pbal">الرصيد: <b data-balance></b></span> <small class="ppack"></small>
-    <button type="button" class="link change">تغيير</button></div>
+  <div class="picked" hidden><span class="pname"></span> <span class="pbal">{{ _('الرصيد:') }} <b data-balance></b></span> <small class="ppack"></small>
+    <button type="button" class="link change">{{ _('تغيير') }}</button></div>
   <div class="options" role="listbox"></div>
   <script type="application/json" class="drugs-data">{{ drugs|tojson }}</script>
 </div>
@@ -30,41 +30,41 @@
 {% macro movements_table(rows, back, show_branch=False, running=None, show_drug=True, show_rx=False, cards=False) %}
 <div class="table-wrap{{ ' mv-cards' if cards }}">
 <table class="grid">
-<thead><tr><th>#</th><th>التاريخ</th>{% if show_branch %}<th>الفرع</th>{% endif %}{% if show_drug %}<th>الصنف</th>{% endif %}<th>النوع</th>
-<th>الكمية</th>{% if running %}<th>الرصيد</th>{% endif %}<th>البيان</th>{% if show_rx %}<th>الطبيب</th><th>تاريخ الروشتة</th>{% endif %}<th>المستخدم</th><th></th></tr></thead>
+<thead><tr><th>#</th><th>{{ _('التاريخ') }}</th>{% if show_branch %}<th>{{ _('الفرع') }}</th>{% endif %}{% if show_drug %}<th>{{ _('الصنف') }}</th>{% endif %}<th>{{ _('النوع') }}</th>
+<th>{{ _('الكمية') }}</th>{% if running %}<th>{{ _('الرصيد') }}</th>{% endif %}<th>{{ _('البيان') }}</th>{% if show_rx %}<th>{{ _('الطبيب') }}</th><th>{{ _('تاريخ الروشتة') }}</th>{% endif %}<th>{{ _('المستخدم') }}</th><th></th></tr></thead>
 <tbody>
 {% for item in rows %}{% set m = item[0] if running else item %}
 <tr class="{{ 'reversed' if m.reversed_by }} {{ 'late' if m.is_late }}">
   <td class="c-id">{{ m.id }}</td>
-  <td class="nowrap c-date"><bdi dir="ltr">{{ m.moved_at[:16] }}</bdi>{% if m.is_late %}<br><span class="tag late">متأخر · أُدخل <bdi dir="ltr">{{ m.created_at[:16] }}</bdi></span>{% endif %}</td>
+  <td class="nowrap c-date"><bdi dir="ltr">{{ m.moved_at[:16] }}</bdi>{% if m.is_late %}<br><span class="tag late">{{ _('متأخر · أُدخل {time}').format(time=Markup('<bdi dir="ltr">%s</bdi>') % m.created_at[:16]) }}</span>{% endif %}</td>
   {% if show_branch %}<td>{{ m.branch_name }}</td>{% endif %}
   {% if show_drug %}<td>{{ m.trade_name }} <small>{{ m.strength }}</small></td>{% endif %}
-  <td class="c-type">{% if m.type == 'transfer_out' and m.other_branch %}تحويل إلى {{ m.other_branch }}{% elif m.type == 'transfer_in' and m.other_branch %}تحويل من {{ m.other_branch }}{% else %}{{ TYPE_LABELS[m.type] }}{% endif %}{% if m.reversal_of %} <small>لحركة #{{ m.reversal_of }}</small>{% endif %}</td>
-  <td class="num c-qty {{ 'in' if m.qty > 0 else 'out' }}" data-label="الكمية"><bdi class="sgn">{{ '+' if m.qty > 0 else '−' }}</bdi>{{ entered(m) }}</td>
-  {% if running %}<td class="num c-bal" data-label="الرصيد بعد الحركة"><b>{{ mfmt(m, item[1]) }}</b></td>{% endif %}
+  <td class="c-type">{% if m.type == 'transfer_out' and m.other_branch %}{{ _('تحويل إلى {branch}').format(branch=m.other_branch) }}{% elif m.type == 'transfer_in' and m.other_branch %}{{ _('تحويل من {branch}').format(branch=m.other_branch) }}{% else %}{{ _(TYPE_LABELS[m.type]) }}{% endif %}{% if m.reversal_of %} <small>{{ _('لحركة #{id}').format(id=m.reversal_of) }}</small>{% endif %}</td>
+  <td class="num c-qty {{ 'in' if m.qty > 0 else 'out' }}" data-label="{{ _('الكمية') }}"><bdi class="sgn">{{ '+' if m.qty > 0 else '−' }}</bdi>{{ entered(m) }}</td>
+  {% if running %}<td class="num c-bal" data-label="{{ _('الرصيد بعد الحركة') }}"><b>{{ mfmt(m, item[1]) }}</b></td>{% endif %}
   <td class="desc">
-    {% if m.type == 'sale' or m.type == 'return' %}{{ m.customer_name }} <span class="nowrap">{{ m.customer_phone or '' }}</span>
-      {% if m.national_id %}<br><small>ق: {{ m.national_id }} · {{ m.governorate or '' }}</small>{% endif %}
-      {% if m.doctor_name and not show_rx %}<br><small>الطبيب: {{ m.doctor_name }}{% if m.rx_date %} · <bdi dir="ltr">{{ m.rx_date }}</bdi>{% endif %}</small>{% endif %}
-    {% elif m.type == 'receipt' %}{{ m.supplier }}{% if m.invoice_no %} · فاتورة شراء <bdi>{{ m.invoice_no }}</bdi>{% endif %}{% if m.batch_no %} · تشغيلة {{ m.batch_no }}{% endif %}{% if m.expiry_date %} · صلاحية <bdi dir="ltr">{{ m.expiry_date }}</bdi>{% endif %}
+    {% if m.type == 'sale' or m.type == 'return' %}{{ m.customer_name }} <bdi class="nowrap" dir="ltr">{{ m.customer_phone or '' }}</bdi>
+      {% if m.national_id %}<br><small>{{ _('ق: {nid}').format(nid=Markup('<bdi dir="ltr">%s</bdi>') % m.national_id) }} · {{ _(m.governorate) if m.governorate else '' }}</small>{% endif %}
+      {% if m.doctor_name and not show_rx %}<br><small>{{ _('الطبيب: {name}').format(name=m.doctor_name) }}{% if m.rx_date %} · <bdi dir="ltr">{{ m.rx_date }}</bdi>{% endif %}</small>{% endif %}
+    {% elif m.type == 'receipt' %}{{ m.supplier }}{% if m.invoice_no %} · {{ _('فاتورة شراء {no}').format(no=Markup('<bdi>%s</bdi>') % m.invoice_no) }}{% endif %}{% if m.batch_no %} · {{ _('تشغيلة {batch}').format(batch=Markup('<bdi>%s</bdi>') % m.batch_no) }}{% endif %}{% if m.expiry_date %} · {{ _('صلاحية {date}').format(date=Markup('<bdi dir="ltr">%s</bdi>') % m.expiry_date) }}{% endif %}
     {% endif %}
-    {% if m.notes %}<br><small>{{ m.notes }}</small>{% endif %}
-    {% if m.reversed_by %}<br><span class="tag rev">ملغاة بالحركة #{{ m.reversed_by }}: {{ m.reversal_reason }}</span>{% endif %}
+    {% if m.notes %}<br><small>{{ note_text(m) }}</small>{% endif %}
+    {% if m.reversed_by %}<br><span class="tag rev">{{ _('ملغاة بالحركة #{id}: {reason}').format(id=m.reversed_by, reason=m.reversal_reason) }}</span>{% endif %}
   </td>
   {% if show_rx %}<td>{{ m.doctor_name or '' }}</td><td class="nowrap"><bdi dir="ltr">{{ m.rx_date or '' }}</bdi></td>{% endif %}
   <td class="c-user">{{ m.user_name }}</td>
   <td class="actions">
-    {% if m.rx_image %}{% if m.rx_deleted_at %}<span class="tag">روشتة مؤرشفة</span>{% else %}<a href="{{ url_for('main.rx_image', mid=m.id) }}" target="_blank" rel="noopener"><img class="thumb" src="{{ url_for('main.rx_image', mid=m.id) }}" alt="روشتة" loading="lazy"></a>{% endif %}{% endif %}
+    {% if m.rx_image %}{% if m.rx_deleted_at %}<span class="tag">{{ _('روشتة مؤرشفة') }}</span>{% else %}<a href="{{ url_for('main.rx_image', mid=m.id) }}" target="_blank" rel="noopener"><img class="thumb" src="{{ url_for('main.rx_image', mid=m.id) }}" alt="{{ _('روشتة') }}" loading="lazy"></a>{% endif %}{% endif %}
     {% if g.user.role != 'seller' and m.type != 'reversal' and not m.reversed_by and (g.user.role == 'admin' or not m.type.startswith('transfer')) %}
-    <details class="rev-form"><summary>عكس</summary>
-      <form method="post" action="{{ url_for('main.reverse', mid=m.id) }}" data-confirm="تأكيد عكس الحركة رقم {{ m.id }}؟">
+    <details class="rev-form"><summary>{{ _('عكس') }}</summary>
+      <form method="post" action="{{ url_for('main.reverse', mid=m.id) }}" data-confirm="{{ _('تأكيد عكس الحركة رقم {id}؟').format(id=m.id) }}">
         {{ csrf_field() }}<input type="hidden" name="back" value="{{ back }}">
-        <input name="reason" required minlength="3" placeholder="سبب العكس (إلزامي)">
-        <button class="btn danger small">تأكيد العكس</button>
+        <input name="reason" required minlength="3" placeholder="{{ _('سبب العكس (إلزامي)') }}">
+        <button class="btn danger small">{{ _('تأكيد العكس') }}</button>
       </form></details>
     {% endif %}
   </td>
 </tr>
-{% else %}<tr><td colspan="12" class="empty">لا توجد حركات</td></tr>{% endfor %}
+{% else %}<tr><td colspan="12" class="empty">{{ _('لا توجد حركات') }}</td></tr>{% endfor %}
 </tbody></table></div>
 {% endmacro %}

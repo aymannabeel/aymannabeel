@@ -1,18 +1,20 @@
 {% extends 'base.html' %}{% from '_macros.html' import branch_switch, movements_table with context %}
-{% block title %}كارت صنف{% endblock %}
+{% block title %}{{ _('كارت صنف') }}{% endblock %}
 {% block content %}
-<div class="head-row"><h1>كارت الصنف: {{ drug.trade_name }} <small>{{ drug.strength }} · {{ branch_name }}</small></h1></div>
-<div class="item-sum"><div class="is-bal"><span>الرصيد الحالي</span><b>{{ dfmt(drug, current) }}</b></div>
-<div class="is-pack"><span>العبوة</span><b>{% if drug.sub_per_main > 1 %}{{ drug.main_unit }} = {{ drug.sub_per_main }} {{ drug.sub_unit }}{% else %}{{ drug.main_unit }}{% endif %}</b>{% if drug.sub_per_main > 1 %}<small>{{ drug.sub_unit }} = {{ drug.tabs_per_sub }} قرص</small>{% endif %}</div></div>
+{% set pack %}{% if drug.sub_per_main > 1 %}{{ unit(drug.main_unit) }} = {{ drug.sub_per_main }} {{ unit(drug.sub_unit, drug.sub_per_main) }}{% else %}{{ unit(drug.main_unit) }}{% endif %}{% endset %}
+{% set tabs %}{% if drug.sub_per_main > 1 %}<small>{{ unit(drug.sub_unit) }} = {{ _('{n} قرص').format(n=drug.tabs_per_sub) }}</small>{% endif %}{% endset %}
+<div class="head-row"><h1>{{ _('كارت الصنف: {name}').format(name=drug.trade_name) }} <small>{{ drug.strength }} · {{ branch_name }}</small></h1></div>
+<div class="item-sum"><div class="is-bal"><span>{{ _('الرصيد الحالي') }}</span><b>{{ dfmt(drug, current) }}</b></div>
+<div class="is-pack"><span>{{ _('العبوة') }}</span><b>{{ pack }}</b>{{ tabs }}</div></div>
 <form method="get" class="card filters">
-  {% if g.user.role == 'admin' %}<label>الفرع<select name="branch">{% for b in branches %}<option value="{{ b.id }}" {{ 'selected' if b.id == branch_id }}>{{ b.name }}</option>{% endfor %}</select></label>{% endif %}
-  <label>من<input type="date" name="from" value="{{ date_from or '' }}"></label>
-  <label>إلى<input type="date" name="to" value="{{ date_to or '' }}"></label>
-  <button class="btn">عرض</button>
+  {% if g.user.role == 'admin' %}<label>{{ _('الفرع') }}<select name="branch">{% for b in branches %}<option value="{{ b.id }}" {{ 'selected' if b.id == branch_id }}>{{ b.name }}</option>{% endfor %}</select></label>{% endif %}
+  <label>{{ _('من') }}<input type="date" name="from" value="{{ date_from or '' }}"></label>
+  <label>{{ _('إلى') }}<input type="date" name="to" value="{{ date_to or '' }}"></label>
+  <button class="btn">{{ _('عرض') }}</button>
 </form>
-<div class="stats"><div>رصيد أول المدة<b>{{ dfmt(drug, opening) }}</b></div><div>رصيد آخر المدة<b>{{ dfmt(drug, closing) }}</b></div>
-<div>العبوة<b>{% if drug.sub_per_main > 1 %}{{ drug.main_unit }} = {{ drug.sub_per_main }} {{ drug.sub_unit }}{% else %}{{ drug.main_unit }}{% endif %}</b>{% if drug.sub_per_main > 1 %}<small>{{ drug.sub_unit }} = {{ drug.tabs_per_sub }} قرص</small>{% endif %}</div>
-<div>{{ BC_KINDS['intl'] }}<b class="codes-b">{% for c in codes.get('intl', []) %}<bdi dir="ltr">{{ c }}</bdi>{{ '، ' if not loop.last }}{% else %}—{% endfor %}</b></div>
-<div>{{ BC_KINDS['bconnect'] }} ({{ branch_name }})<b class="codes-b">{% for c in codes.get('bconnect', []) %}<bdi dir="ltr">{{ c }}</bdi>{{ '، ' if not loop.last }}{% else %}—{% endfor %}</b></div></div>
+<div class="stats"><div>{{ _('رصيد أول المدة') }}<b>{{ dfmt(drug, opening) }}</b></div><div>{{ _('رصيد آخر المدة') }}<b>{{ dfmt(drug, closing) }}</b></div>
+<div>{{ _('العبوة') }}<b>{{ pack }}</b>{{ tabs }}</div>
+<div>{{ _(BC_KINDS['intl']) }}<b class="codes-b">{% for c in codes.get('intl', []) %}<bdi dir="ltr">{{ c }}</bdi>{{ _('، ') if not loop.last }}{% else %}—{% endfor %}</b></div>
+<div>{{ _(BC_KINDS['bconnect']) }} ({{ branch_name }})<b class="codes-b">{% for c in codes.get('bconnect', []) %}<bdi dir="ltr">{{ c }}</bdi>{{ _('، ') if not loop.last }}{% else %}—{% endfor %}</b></div></div>
 {{ movements_table(rows, request.full_path, running=True, show_drug=False, cards=True) }}
 {% endblock %}

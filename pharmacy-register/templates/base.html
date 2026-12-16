@@ -1,47 +1,51 @@
 {% from '_icons.html' import mark, icon %}<!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="{{ g.lang }}" dir="{{ 'ltr' if g.lang == 'en' else 'rtl' }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}{% endblock %} - سجل أدوية الجدول</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=14">
+<title>{% block title %}{% endblock %} - {{ _('سجل أدوية الجدول') }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=15">
 </head>
 <body data-root="{{ request.script_root }}" class="{{ 'staff' if g.user else 'guest' }}">
+{% macro lang_switch() %}{% if g.lang == 'en' %}<a class="lang-switch" href="{{ url_for('main.set_lang', code='ar', next=request.full_path) }}" lang="ar" hreflang="ar">العربية</a>{% else %}<a class="lang-switch" href="{{ url_for('main.set_lang', code='en', next=request.full_path) }}" lang="en" hreflang="en">English</a>{% endif %}{% endmacro %}
 {% if g.user %}
 <header class="top">
   <div class="top-row">
   <div class="brand">{{ mark() }}<span class="brand-name">{{ pharmacy_name }}</span></div>
-  <div class="who"><span><b>{{ g.user.full_name }}</b> · {{ ROLE_LABELS[g.user.role] }} · {{ user_branch }}</span>
-    <form method="post" action="{{ url_for('main.logout') }}" class="inline">{{ csrf_field() }}<button class="link">خروج</button></form>
+  <div class="who"><span><b>{{ g.user.full_name }}</b> · {{ _(ROLE_LABELS[g.user.role]) }} · {{ user_branch }}</span>
+    {{ lang_switch() }}
+    <form method="post" action="{{ url_for('main.logout') }}" class="inline">{{ csrf_field() }}<button class="link">{{ _('خروج') }}</button></form>
   </div>
   </div>
   {% set ep = request.endpoint or '' %}
   <nav class="nav">
-    <a href="{{ url_for('main.sale') }}" class="{{ 'on' if ep == 'main.sale' }}">{{ icon('sale') }}<span>بيع جديد</span></a>
-    <a href="{{ url_for('main.ops') }}" class="{{ 'on' if ep == 'main.ops' }}">{{ icon('ops') }}<span>وارد وحركات</span></a>
-    <a href="{{ url_for('main.stock') }}" class="{{ 'on' if ep in ('main.stock', 'main.item_card') }}">{{ icon('stock') }}<span>الأرصدة</span></a>
-    <a href="{{ url_for('main.cash_screen') }}" class="{{ 'on' if ep.startswith('main.cash') }}">{{ icon('cash') }}<span>الخزينة</span></a>
+    <a href="{{ url_for('main.sale') }}" class="{{ 'on' if ep == 'main.sale' }}">{{ icon('sale') }}<span>{{ _('بيع جديد') }}</span></a>
+    <a href="{{ url_for('main.ops') }}" class="{{ 'on' if ep == 'main.ops' }}">{{ icon('ops') }}<span>{{ _('وارد وحركات') }}</span></a>
+    <a href="{{ url_for('main.stock') }}" class="{{ 'on' if ep in ('main.stock', 'main.item_card') }}">{{ icon('stock') }}<span>{{ _('الأرصدة') }}</span></a>
+    <a href="{{ url_for('main.cash_screen') }}" class="{{ 'on' if ep.startswith('main.cash') }}">{{ icon('cash') }}<span>{{ _('الخزينة') }}</span></a>
     {% if g.user.role != 'seller' %}
-    <a href="{{ url_for('main.stocktake') }}" class="{{ 'on' if 'stocktake' in ep }}">{{ icon('stocktake') }}<span>الجرد</span></a>
-    <a href="{{ url_for('main.reports') }}" class="{{ 'on' if ep == 'main.reports' }}">{{ icon('reports') }}<span>التقارير</span></a>
+    <a href="{{ url_for('main.stocktake') }}" class="{{ 'on' if 'stocktake' in ep }}">{{ icon('stocktake') }}<span>{{ _('الجرد') }}</span></a>
+    <a href="{{ url_for('main.reports') }}" class="{{ 'on' if ep == 'main.reports' }}">{{ icon('reports') }}<span>{{ _('التقارير') }}</span></a>
     {% endif %}
-    {% if g.user.role == 'pharmacist' %}<a href="{{ url_for('main.admin_drugs') }}" class="{{ 'on' if ep in ('main.admin_drugs', 'main.admin_suppliers') }}">{{ icon('drugs') }}<span>الأصناف والموردون</span></a>{% endif %}
-    {% if g.user.role == 'admin' %}<a href="{{ url_for('main.admin') }}" class="{{ 'on' if ep.startswith('main.admin') }}">{{ icon('admin') }}<span>الإدارة</span></a>{% endif %}
+    {% if g.user.role == 'pharmacist' %}<a href="{{ url_for('main.admin_drugs') }}" class="{{ 'on' if ep in ('main.admin_drugs', 'main.admin_suppliers') }}">{{ icon('drugs') }}<span>{{ _('الأصناف والموردون') }}</span></a>{% endif %}
+    {% if g.user.role == 'admin' %}<a href="{{ url_for('main.admin') }}" class="{{ 'on' if ep.startswith('main.admin') }}">{{ icon('admin') }}<span>{{ _('الإدارة') }}</span></a>{% endif %}
   </nav>
 </header>
 {% if hosting_left is defined %}
 <div class="banner warn">
-  {% if hosting_left < 0 %}انتهت الاستضافة منذ {{ -hosting_left }} يوم!{% else %}الاستضافة تنتهي خلال {{ hosting_left }} يوم (<bdi dir="ltr">{{ hosting_exp }}</bdi>).{% endif %}
-  جدّد من موقع PythonAnywhere (زر Run until 1 month from today) ثم اضغط:
-  <form method="post" action="{{ url_for('main.hosting_renewed') }}" class="inline">{{ csrf_field() }}<button class="btn small">جددت الاستضافة</button></form>
+  {% if hosting_left < 0 %}{{ _('انتهت الاستضافة منذ {n} يوم!').format(n=-hosting_left) }}{% else %}{{ _('الاستضافة تنتهي خلال {n} يوم ({date}).').format(n=hosting_left, date=Markup('<bdi dir="ltr">%s</bdi>') % hosting_exp) }}{% endif %}
+  {{ _('جدّد من موقع PythonAnywhere (زر Run until 1 month from today) ثم اضغط:') }}
+  <form method="post" action="{{ url_for('main.hosting_renewed') }}" class="inline">{{ csrf_field() }}<button class="btn small">{{ _('جددت الاستضافة') }}</button></form>
 </div>
 {% endif %}
 {% if backup_days is defined and (backup_days is none or backup_days > 7) %}
-<div class="banner warn">{% if backup_days is none %}لم يتم تنزيل أي نسخة احتياطية حتى الآن.{% else %}آخر نسخة احتياطية تم تنزيلها منذ {{ backup_days }} يوم.{% endif %}
-  <a href="{{ url_for('main.admin_backup') }}">نزّل نسخة الآن</a></div>
+<div class="banner warn">{% if backup_days is none %}{{ _('لم يتم تنزيل أي نسخة احتياطية حتى الآن.') }}{% else %}{{ _('آخر نسخة احتياطية تم تنزيلها منذ {n} يوم.').format(n=backup_days) }}{% endif %}
+  <a href="{{ url_for('main.admin_backup') }}">{{ _('نزّل نسخة الآن') }}</a></div>
 {% elif backup_days is defined %}
-<div class="banner info small">آخر نسخة احتياطية تم تنزيلها منذ {{ backup_days }} يوم.</div>
+<div class="banner info small">{{ _('آخر نسخة احتياطية تم تنزيلها منذ {n} يوم.').format(n=backup_days) }}</div>
 {% endif %}
+{% else %}
+<div class="guest-lang">{{ lang_switch() }}</div>
 {% endif %}
 <main>
 {% with msgs = get_flashed_messages(with_categories=true) %}{% for cat, m in msgs %}
@@ -50,6 +54,7 @@
 {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
 {% block content %}{% endblock %}
 </main>
-<script src="{{ url_for('static', filename='app.js') }}?v=14"></script>
+<script type="application/json" id="i18n">{{ js_i18n|tojson }}</script>
+<script src="{{ url_for('static', filename='app.js') }}?v=15"></script>
 </body>
 </html>

@@ -3,28 +3,32 @@ import datetime as dt
 import re
 
 import db
+from i18n import N_, _
+from i18n import unit as unit_label  # display name of a unit word ("unit" is a local name below)
 
+# Labels stay Arabic here (exports, audit details); translate where displayed: _(TYPE_LABELS[t]).
 TYPE_LABELS = {
-    "opening": "رصيد افتتاحي", "receipt": "وارد", "sale": "بيع", "return": "مرتجع من عميل",
-    "transfer_out": "تحويل صادر", "transfer_in": "تحويل وارد", "adjustment": "تسوية جرد",
-    "disposal": "إعدام / تالف / منتهي", "reversal": "عكس قيد",
+    "opening": N_("رصيد افتتاحي"), "receipt": N_("وارد"), "sale": N_("بيع"), "return": N_("مرتجع من عميل"),
+    "transfer_out": N_("تحويل صادر"), "transfer_in": N_("تحويل وارد"), "adjustment": N_("تسوية جرد"),
+    "disposal": N_("إعدام / تالف / منتهي"), "reversal": N_("عكس قيد"),
 }
 SIGN = {"opening": 1, "receipt": 1, "return": 1, "transfer_in": 1,
         "sale": -1, "transfer_out": -1, "disposal": -1}
 LATE_ALLOWED = {"sale", "receipt"}
 
+# Stored as the Arabic name (validation, existing rows, customer lookup); only the label is translated: _(gv).
 GOVERNORATES = [
-    "القاهرة", "الجيزة", "الإسكندرية", "القليوبية", "الشرقية", "الدقهلية", "الغربية",
-    "المنوفية", "البحيرة", "كفر الشيخ", "دمياط", "بورسعيد", "الإسماعيلية", "السويس",
-    "الفيوم", "بني سويف", "المنيا", "أسيوط", "سوهاج", "قنا", "الأقصر", "أسوان",
-    "البحر الأحمر", "الوادي الجديد", "مطروح", "شمال سيناء", "جنوب سيناء",
+    N_("القاهرة"), N_("الجيزة"), N_("الإسكندرية"), N_("القليوبية"), N_("الشرقية"), N_("الدقهلية"), N_("الغربية"),
+    N_("المنوفية"), N_("البحيرة"), N_("كفر الشيخ"), N_("دمياط"), N_("بورسعيد"), N_("الإسماعيلية"), N_("السويس"),
+    N_("الفيوم"), N_("بني سويف"), N_("المنيا"), N_("أسيوط"), N_("سوهاج"), N_("قنا"), N_("الأقصر"), N_("أسوان"),
+    N_("البحر الأحمر"), N_("الوادي الجديد"), N_("مطروح"), N_("شمال سيناء"), N_("جنوب سيناء"),
 ]
 
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
 
 class LedgerError(Exception):
-    """User-facing (Arabic) validation / business-rule error."""
+    """User-facing validation / business-rule error (message already in the UI language)."""
 
 
 def digits(s):
@@ -45,10 +49,10 @@ def norm_ar(s):
 def parse_qty(raw, allow_zero=False):
     s = digits(str(raw if raw is not None else ""))
     if not re.fullmatch(r"\d{1,6}", s):
-        raise LedgerError("الكمية يجب أن تكون رقمًا صحيحًا")
+        raise LedgerError(_("الكمية يجب أن تكون رقمًا صحيحًا"))
     q = int(s)
     if q == 0 and not allow_zero:
-        raise LedgerError("الكمية يجب أن تكون أكبر من صفر")
+        raise LedgerError(_("الكمية يجب أن تكون أكبر من صفر"))
     return q
 
 
@@ -58,22 +62,22 @@ def check_phone(raw, landline_ok=False):
         return p
     if landline_ok and re.fullmatch(r"0\d{7,9}", p):
         return p
-    raise LedgerError("رقم الموبايل غير صحيح (11 رقم يبدأ بـ 010 أو 011 أو 012 أو 015)"
-                      if not landline_ok else "رقم التليفون غير صحيح")
+    raise LedgerError(_("رقم الموبايل غير صحيح (11 رقم يبدأ بـ 010 أو 011 أو 012 أو 015)")
+                      if not landline_ok else _("رقم التليفون غير صحيح"))
 
 
 def check_national_id(raw):
     n = digits(raw)
     if not re.fullmatch(r"\d{14}", n):
-        raise LedgerError("الرقم القومي يجب أن يكون 14 رقمًا")
+        raise LedgerError(_("الرقم القومي يجب أن يكون 14 رقمًا"))
     if n[0] not in "23":
-        raise LedgerError("الرقم القومي غير صحيح (أول رقم يجب أن يكون 2 أو 3)")
+        raise LedgerError(_("الرقم القومي غير صحيح (أول رقم يجب أن يكون 2 أو 3)"))
     try:
         born = dt.date((1900 if n[0] == "2" else 2000) + int(n[1:3]), int(n[3:5]), int(n[5:7]))
     except ValueError:
-        raise LedgerError("تاريخ الميلاد داخل الرقم القومي غير صحيح") from None
+        raise LedgerError(_("تاريخ الميلاد داخل الرقم القومي غير صحيح")) from None
     if born > db.now().date():
-        raise LedgerError("تاريخ الميلاد داخل الرقم القومي في المستقبل")
+        raise LedgerError(_("تاريخ الميلاد داخل الرقم القومي في المستقبل"))
     return n
 
 
@@ -86,7 +90,7 @@ def parse_date(raw, label):
     try:
         return dt.date.fromisoformat(s).isoformat()
     except ValueError:
-        raise LedgerError(f"{label}: تاريخ غير صحيح") from None
+        raise LedgerError(_("{label}: تاريخ غير صحيح").format(label=_(label))) from None
 
 
 def business_time(con, role, raw, allowed=True):
@@ -96,29 +100,30 @@ def business_time(con, role, raw, allowed=True):
     if not raw:
         return n.strftime(db.FMT), 0
     if not allowed:
-        raise LedgerError("لا يمكن التسجيل بتاريخ سابق لهذا النوع من الحركات")
+        raise LedgerError(_("لا يمكن التسجيل بتاريخ سابق لهذا النوع من الحركات"))
     try:
         t = dt.datetime.fromisoformat(raw).replace(tzinfo=None, microsecond=0)
     except ValueError:
-        raise LedgerError("تاريخ ووقت التسجيل المتأخر غير صحيح") from None
+        raise LedgerError(_("تاريخ ووقت التسجيل المتأخر غير صحيح")) from None
     if t > n + dt.timedelta(minutes=2):
-        raise LedgerError("لا يمكن التسجيل بتاريخ أو وقت في المستقبل")
+        raise LedgerError(_("لا يمكن التسجيل بتاريخ أو وقت في المستقبل"))
     hours = int(db.get_setting(con, "late_window_hours") or 24)
     if role == "seller" and t < n - dt.timedelta(hours=hours):
-        raise LedgerError(f"البائع يمكنه التسجيل المتأخر حتى {hours} ساعة فقط. اطلب من الصيدلي تسجيلها")
+        raise LedgerError(_("البائع يمكنه التسجيل المتأخر حتى {hours} ساعة فقط. اطلب من الصيدلي تسجيلها").format(hours=hours))
     return t.strftime(db.FMT), int(t < n - dt.timedelta(minutes=10))
 
 
 # ---------- units ----------
 def fmt_qty(q, spm=1, main="علبة", sub="شريط"):
-    """Sub-unit integer -> 'N علبة + M شريط' (zero parts omitted; main unit only when spm == 1)."""
+    """Sub-unit integer -> 'N علبة + M شريط' (zero parts omitted; main unit only when spm == 1).
+    Known unit words are shown in the UI language (exports run under i18n.arabic())."""
     q, spm = int(q or 0), max(int(spm or 1), 1)
     neg, q = q < 0, abs(q)
     if spm == 1:
-        return f"{'-' if neg else ''}{q} {main}"
+        return f"{'-' if neg else ''}{q} {unit_label(main, q)}"
     b, r = divmod(q, spm)
-    parts = ([f"{b} {main}"] if b else []) + ([f"{r} {sub}"] if r else [])
-    text = " + ".join(parts) or f"0 {main}"
+    parts = ([f"{b} {unit_label(main, b)}"] if b else []) + ([f"{r} {unit_label(sub, r)}"] if r else [])
+    text = " + ".join(parts) or f"0 {unit_label(main, 0)}"
     return ("-" + (f"({text})" if len(parts) > 1 else text)) if neg else text
 
 
@@ -126,8 +131,8 @@ def fmt_diff(q, spm=1, main="علبة", sub="شريط"):
     """Signed difference (counted - system) as RTL-friendly words: 'عجز …' / 'زيادة …' / 'مطابق'."""
     q = int(q or 0)
     if q == 0:
-        return "مطابق"
-    return ("عجز " if q < 0 else "زيادة ") + fmt_qty(abs(q), spm, main, sub)
+        return _("مطابق")
+    return (_("عجز {qty}") if q < 0 else _("زيادة {qty}")).format(qty=fmt_qty(abs(q), spm, main, sub))
 
 
 def diff_kind(q):
@@ -153,8 +158,8 @@ def mfmt(m, q):
 
 def entered_text(m):
     """The quantity exactly as the user typed it, e.g. '1 شريط' or '2 علبة + 1 شريط'."""
-    parts = ([f"{m['entry_main']} {m['unit_main']}"] if m["entry_main"] else []) + \
-            ([f"{m['entry_sub']} {m['unit_sub']}"] if m["entry_sub"] else [])
+    parts = ([f"{m['entry_main']} {unit_label(m['unit_main'], m['entry_main'])}"] if m["entry_main"] else []) + \
+            ([f"{m['entry_sub']} {unit_label(m['unit_sub'], m['entry_sub'])}"] if m["entry_sub"] else [])
     return " + ".join(parts) or "0"
 
 
@@ -169,17 +174,17 @@ def parse_entry(drug, data, mode):
         q = parse_qty(data.get("qty"))
         unit = data.get("unit") or "main"
         if unit not in ("main", "sub"):
-            raise LedgerError("اختر الوحدة")
+            raise LedgerError(_("اختر الوحدة"))
         if unit == "sub" and spm == 1:
-            raise LedgerError(f"هذا الصنف يُصرف بـ{drug['main_unit']} فقط")
+            raise LedgerError(_("هذا الصنف يُصرف بـ{unit} فقط").format(unit=unit_label(drug["main_unit"])))
         m, s_ = (q, 0) if unit == "main" else (0, q)
     else:
         m = parse_qty(data.get("qty") or "0", allow_zero=True)
         s_ = parse_qty(data.get("qty_sub") or "0", allow_zero=True)
         if s_ and spm == 1:
-            raise LedgerError(f"هذا الصنف ليس له وحدة صغرى؛ اكتب الكمية بـ{drug['main_unit']}")
+            raise LedgerError(_("هذا الصنف ليس له وحدة صغرى؛ اكتب الكمية بـ{unit}").format(unit=unit_label(drug["main_unit"])))
         if not m and not s_:
-            raise LedgerError("الكمية يجب أن تكون أكبر من صفر")
+            raise LedgerError(_("الكمية يجب أن تكون أكبر من صفر"))
     return m, s_, m * spm + s_
 
 
@@ -217,13 +222,13 @@ def _claim_nonce(con, nonce):
     try:
         con.execute("INSERT INTO submissions(nonce, at) VALUES(?, ?)", (nonce, db.now_s()))
     except Exception:
-        raise LedgerError("تم تسجيل هذه العملية بالفعل (ضغطة مكررة)") from None
+        raise LedgerError(_("تم تسجيل هذه العملية بالفعل (ضغطة مكررة)")) from None
 
 
 def _active(con, table, id_, label):
     row = con.execute(f"SELECT * FROM {table} WHERE id=? AND active=1", (id_,)).fetchone()
     if not row:
-        raise LedgerError(f"{label} غير موجود أو غير مفعّل")
+        raise LedgerError(_("{label} غير موجود أو غير مفعّل").format(label=_(label)))
     return row
 
 
@@ -247,7 +252,8 @@ def _need_stock(con, branch_id, drug, qty):
     """qty in sub units."""
     bal = balance(con, branch_id, drug["id"])
     if qty > bal:
-        raise LedgerError(f"الكمية المطلوبة ({dfmt(drug, qty)}) أكبر من الرصيد المتاح ({dfmt(drug, bal)})")
+        raise LedgerError(_("الكمية المطلوبة ({qty}) أكبر من الرصيد المتاح ({balance})").format(qty=dfmt(drug, qty),
+                                                                                    balance=dfmt(drug, bal)))
 
 
 def validate_fields(con, mtype, data, moved_at):
@@ -256,14 +262,14 @@ def validate_fields(con, mtype, data, moved_at):
     out = {}
     if mtype == "sale":
         if len(g("customer_name")) < 2:
-            raise LedgerError("اسم العميل مطلوب")
+            raise LedgerError(_("اسم العميل مطلوب"))
         if g("governorate") not in GOVERNORATES:
-            raise LedgerError("اختر المحافظة")
+            raise LedgerError(_("اختر المحافظة"))
         if len(g("doctor_name")) < 2:
-            raise LedgerError("اسم الطبيب مطلوب")
-        rx = parse_date(g("rx_date"), "تاريخ الروشتة")
+            raise LedgerError(_("اسم الطبيب مطلوب"))
+        rx = parse_date(g("rx_date"), N_("تاريخ الروشتة"))
         if not rx:
-            raise LedgerError("تاريخ الروشتة مطلوب")
+            raise LedgerError(_("تاريخ الروشتة مطلوب"))
         out.update(customer_name=g("customer_name"),
                    customer_phone=check_phone(g("customer_phone"), bool(data.get("landline"))),
                    national_id=check_national_id(g("national_id")),
@@ -272,19 +278,19 @@ def validate_fields(con, mtype, data, moved_at):
     elif mtype == "receipt":
         sid = digits(str(data.get("supplier_id") or ""))
         if not sid.isdigit():
-            raise LedgerError("اختر المورد")
+            raise LedgerError(_("اختر المورد"))
         invoice = g("invoice_no").translate(_DIGITS)
         if not invoice:
-            raise LedgerError("رقم فاتورة الشراء (بي كونيكت) مطلوب")
+            raise LedgerError(_("رقم فاتورة الشراء (بي كونيكت) مطلوب"))
         out.update(supplier_id=int(sid), invoice_no=invoice, batch_no=g("batch_no") or None,
-                   expiry_date=parse_date(g("expiry_date"), "تاريخ الصلاحية"))
+                   expiry_date=parse_date(g("expiry_date"), N_("تاريخ الصلاحية")))
     elif mtype == "return":
         if len(g("customer_name")) < 2:
-            raise LedgerError("اسم العميل مطلوب للمرتجع")
+            raise LedgerError(_("اسم العميل مطلوب للمرتجع"))
         out.update(customer_name=g("customer_name"),
                    customer_phone=digits(g("customer_phone")) or None)
     elif mtype == "disposal" and not g("notes"):
-        raise LedgerError("سبب الإعدام / التلف مطلوب")
+        raise LedgerError(_("سبب الإعدام / التلف مطلوب"))
     return out
 
 
@@ -293,33 +299,33 @@ def check_rx_date(con, rx, moved_at):
     sale_day = dt.date.fromisoformat(moved_at[:10])
     d = dt.date.fromisoformat(rx)
     if d > db.now().date():
-        raise LedgerError("تاريخ الروشتة لا يمكن أن يكون في المستقبل")
+        raise LedgerError(_("تاريخ الروشتة لا يمكن أن يكون في المستقبل"))
     if d > sale_day:
-        raise LedgerError("تاريخ الروشتة لا يمكن أن يكون بعد تاريخ البيع")
+        raise LedgerError(_("تاريخ الروشتة لا يمكن أن يكون بعد تاريخ البيع"))
     max_age = int(db.get_setting(con, "rx_max_age_days") or 0)
     if max_age and (sale_day - d).days > max_age:
-        raise LedgerError(f"الروشتة قديمة: عمرها {(sale_day - d).days} يوم والحد الأقصى المسموح {max_age} أيام. "
-                          "لا يمكن الصرف عليها")
+        raise LedgerError(_("الروشتة قديمة: عمرها {age} يوم والحد الأقصى المسموح {max} أيام. لا يمكن الصرف عليها")
+                          .format(age=(sale_day - d).days, max=max_age))
     return rx
 
 
 def _check_receipt(con, branch_id, drug_id, f):
     """Active supplier + no duplicate (branch, drug, supplier, invoice) unless the earlier one was reversed."""
-    _active(con, "suppliers", f["supplier_id"], "المورد")
+    _active(con, "suppliers", f["supplier_id"], N_("المورد"))
     dup = con.execute("""SELECT m.id FROM movements m LEFT JOIN movements r ON r.reversal_of = m.id
                          WHERE m.type='receipt' AND m.branch_id=? AND m.drug_id=? AND m.supplier_id=?
                          AND m.invoice_no = ? COLLATE NOCASE AND r.id IS NULL""",
                       (branch_id, drug_id, f["supplier_id"], f["invoice_no"])).fetchone()
     if dup:
-        raise LedgerError(f"هذا الصنف مسجل وارد بالفعل من نفس المورد بنفس رقم الفاتورة "
-                          f"{f['invoice_no']} (حركة رقم {dup['id']}). إن كان خطأ اعكس الحركة القديمة أولاً")
+        raise LedgerError(_("هذا الصنف مسجل وارد بالفعل من نفس المورد بنفس رقم الفاتورة {invoice} (حركة رقم {id}). "
+                            "إن كان خطأ اعكس الحركة القديمة أولاً").format(invoice=f["invoice_no"], id=dup["id"]))
 
 
 def post(con, user, branch_id, mtype, data, nonce=None, rx_image=None):
     """Record a single-branch movement (sale, receipt, return, disposal, opening).
     Returns (movement_id, new_balance)."""
     if mtype not in SIGN or mtype.startswith("transfer"):
-        raise LedgerError("نوع حركة غير صحيح")
+        raise LedgerError(_("نوع حركة غير صحيح"))
     mode = {"sale": "unit", "receipt": "main"}.get(mtype, "mixed")
     if mode != "mixed":
         parse_qty(data.get("qty"))  # fail fast on a bad number
@@ -328,8 +334,8 @@ def post(con, user, branch_id, mtype, data, nonce=None, rx_image=None):
     drug_id = int(digits(str(data.get("drug_id") or "0")) or 0)
     with db.immediate(con):
         _claim_nonce(con, nonce)
-        _active(con, "branches", branch_id, "الفرع")
-        drug = _active(con, "drugs", drug_id, "الصنف")
+        _active(con, "branches", branch_id, N_("الفرع"))
+        drug = _active(con, "drugs", drug_id, N_("الصنف"))
         em, es, qty = parse_entry(drug, data, mode)
         if mtype == "receipt":
             _check_receipt(con, branch_id, drug_id, fields)
@@ -345,12 +351,12 @@ def post(con, user, branch_id, mtype, data, nonce=None, rx_image=None):
 def transfer(con, user, from_branch, to_branch, drug_id, qty_main="", qty_sub="", notes="", nonce=None):
     """Quantity in main + sub units. Writes a linked out/in pair in one transaction."""
     if int(from_branch) == int(to_branch):
-        raise LedgerError("اختر فرعًا مختلفًا للتحويل")
+        raise LedgerError(_("اختر فرعًا مختلفًا للتحويل"))
     with db.immediate(con):
         _claim_nonce(con, nonce)
-        src = _active(con, "branches", from_branch, "الفرع")
-        dst = _active(con, "branches", to_branch, "الفرع المحوَّل إليه")
-        drug = _active(con, "drugs", drug_id, "الصنف")
+        src = _active(con, "branches", from_branch, N_("الفرع"))
+        dst = _active(con, "branches", to_branch, N_("الفرع المحوَّل إليه"))
+        drug = _active(con, "drugs", drug_id, N_("الصنف"))
         em, es, qty = parse_entry(drug, {"qty": qty_main, "qty_sub": qty_sub}, "mixed")
         _need_stock(con, src["id"], drug, qty)
         t, pack = db.now_s(), pack_fields(drug, em, es)
@@ -372,19 +378,19 @@ def reverse(con, user, mid, reason, allowed_branch=None):
     Transfers are reversed as a pair, which touches two branches, so admin only."""
     reason = (reason or "").strip()
     if len(reason) < 3:
-        raise LedgerError("سبب العكس مطلوب")
+        raise LedgerError(_("سبب العكس مطلوب"))
     with db.immediate(con):
         m = get_movement(con, mid)
         if not m or (allowed_branch is not None and m["branch_id"] != allowed_branch):
-            raise LedgerError("الحركة غير موجودة")
+            raise LedgerError(_("الحركة غير موجودة"))
         if m["type"] == "reversal":
-            raise LedgerError("لا يمكن عكس قيد عكس")
+            raise LedgerError(_("لا يمكن عكس قيد عكس"))
         if m["reversed_by"]:
-            raise LedgerError("هذه الحركة تم عكسها من قبل")
+            raise LedgerError(_("هذه الحركة تم عكسها من قبل"))
         legs = [m]
         if m["type"] in ("transfer_out", "transfer_in"):
             if allowed_branch is not None:
-                raise LedgerError("عكس التحويلات بين الفروع للمدير فقط")
+                raise LedgerError(_("عكس التحويلات بين الفروع للمدير فقط"))
             other = con.execute("SELECT * FROM movements WHERE id=? OR linked_id=?",
                                 (m["linked_id"] or 0, m["id"])).fetchone()
             legs.append(other)
@@ -416,23 +422,24 @@ def stocktake(con, user, branch_id, lines, notes="", nonce=None):
             if cs and d["sub_per_main"] == 1:
                 raise LedgerError("")
         except LedgerError:
-            errors.append(f"{d['trade_name']}: الكمية المعدودة غير صحيحة")
+            errors.append(_("{name}: الكمية المعدودة غير صحيحة").format(name=d["trade_name"]))
             continue
         counted = cm * d["sub_per_main"] + cs
         if counted != int(expected) and not (reason or "").strip():
-            errors.append(f"{d['trade_name']}: يوجد فرق ({ddiff(d, counted - int(expected))}) ويجب كتابة السبب")
+            errors.append(_("{name}: يوجد فرق ({diff}) ويجب كتابة السبب").format(name=d["trade_name"],
+                                                                             diff=ddiff(d, counted - int(expected))))
         clean.append((d, int(expected), counted, (reason or "").strip()))
     if errors:
         raise LedgerError(" — ".join(errors))
     if not clean:
-        raise LedgerError("لم يتم إدخال أي كمية معدودة")
+        raise LedgerError(_("لم يتم إدخال أي كمية معدودة"))
     with db.immediate(con):
         _claim_nonce(con, nonce)
-        _active(con, "branches", branch_id, "الفرع")
-        changed = [d["trade_name"] for d, exp, _, _ in clean if balance(con, branch_id, d["id"]) != exp]
+        _active(con, "branches", branch_id, N_("الفرع"))
+        changed = [d["trade_name"] for d, exp, _c, _r in clean if balance(con, branch_id, d["id"]) != exp]
         if changed:
-            raise LedgerError("تغيّر رصيد بعض الأصناف أثناء الجرد (تم بيع أو استلام): "
-                              + "، ".join(changed) + ". راجع الكميات وأعد الحفظ.")
+            raise LedgerError(_("تغيّر رصيد بعض الأصناف أثناء الجرد (تم بيع أو استلام): {names}. راجع الكميات وأعد الحفظ.")
+                              .format(names=_("، ").join(changed)))
         t = db.now_s()
         st_id = con.execute("INSERT INTO stocktakes(branch_id, taken_at, created_by, notes) VALUES(?,?,?,?)",
                             (branch_id, t, user["id"], notes.strip())).lastrowid

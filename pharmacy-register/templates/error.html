@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% block title %}خطأ{% endblock %}
+{% extends 'base.html' %}{% block title %}{{ _('خطأ') }}{% endblock %}
 {% block content %}
-<div class="card narrow"><h1>خطأ {{ code }}</h1><p>{{ msg }}</p><p><a class="btn" href="{{ url_for('main.home') }}">الرئيسية</a></p></div>
+<div class="card narrow"><h1>{{ _('خطأ {code}').format(code=code) }}</h1><p>{{ msg }}</p><p><a class="btn" href="{{ url_for('main.home') }}">{{ _('الرئيسية') }}</a></p></div>
 {% endblock %}

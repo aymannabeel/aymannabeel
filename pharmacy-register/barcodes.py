@@ -15,11 +15,12 @@ import calendar
 import re
 
 import db
+from i18n import N_, _
 from ledger import LedgerError
 
 IMPORT_INTL = "الباركود الدولي"
 IMPORT_BCONNECT = "كود بي كونيكت - "   # + branch name
-KINDS = {"intl": "الباركود الدولي", "bconnect": "كود/باركود بي كونيكت"}
+KINDS = {"intl": N_("الباركود الدولي"), "bconnect": N_("كود/باركود بي كونيكت")}  # Arabic: audit; _() to display
 GS = "\x1d"
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 _SYMBOLOGY = re.compile(r"^\][A-Za-z][0-9A-Za-z]")
@@ -110,17 +111,17 @@ def check_digit_ok(digits):
 def canonical(kind, raw):
     """Normalise a code for storage; raises LedgerError with an Arabic message."""
     if kind not in KINDS:
-        raise LedgerError("نوع الكود غير معروف")
+        raise LedgerError(_("نوع الكود غير معروف"))
     p = parse_scan(raw)
     if kind == "intl":
         if not p["gtin"]:
-            raise LedgerError("الباركود الدولي يجب أن يكون أرقامًا (8 أو 12 أو 13 أو 14 رقمًا)")
+            raise LedgerError(_("الباركود الدولي يجب أن يكون أرقامًا (8 أو 12 أو 13 أو 14 رقمًا)"))
         if not check_digit_ok(p["gtin"]):
-            raise LedgerError(f"الباركود {p['gtin']} غير صحيح (رقم التحقق الأخير لا يطابق). امسحه مرة أخرى.")
+            raise LedgerError(_("الباركود {code} غير صحيح (رقم التحقق الأخير لا يطابق). امسحه مرة أخرى.").format(code=p["gtin"]))
         return p["key"]
     code = p["text"]
     if not code or len(code) > 40:
-        raise LedgerError("اكتب كود/باركود بي كونيكت (حتى 40 حرفًا)")
+        raise LedgerError(_("اكتب كود/باركود بي كونيكت (حتى 40 حرفًا)"))
     return code
 
 
@@ -160,8 +161,10 @@ def conflict(con, kind, code, branch_id=None):
 
 
 def _describe(r):
-    where = f" في {r['branch_name']}" if r["kind"] == "bconnect" else ""
-    return f"الصنف {r['trade_name']} (كود {r['dcode']}) كـ{KINDS[r['kind']]}{where}"
+    if r["kind"] == "bconnect":
+        return _("الصنف {name} (كود {code}) كـ{kind} في {branch}").format(
+            name=r["trade_name"], code=r["dcode"], kind=_(KINDS[r["kind"]]), branch=r["branch_name"])
+    return _("الصنف {name} (كود {code}) كـ{kind}").format(name=r["trade_name"], code=r["dcode"], kind=_(KINDS[r["kind"]]))
 
 
 def add_code(con, user, drug_id, kind, raw, branch_id=None, audit_ip=None, quiet_if_same=False, note=""):
@@ -170,15 +173,15 @@ def add_code(con, user, drug_id, kind, raw, branch_id=None, audit_ip=None, quiet
     if kind == "intl":
         branch_id = None
     elif not branch_id or not con.execute("SELECT 1 FROM branches WHERE id=?", (branch_id,)).fetchone():
-        raise LedgerError("كود بي كونيكت يجب أن يُسجل لفرع محدد")
+        raise LedgerError(_("كود بي كونيكت يجب أن يُسجل لفرع محدد"))
     other = conflict(con, kind, code, branch_id)
     if other:
         same = other["id"] == drug_id and other["kind"] == kind and other["branch_id"] == branch_id
         if same and quiet_if_same:
             return None
         if same:
-            raise LedgerError(f"الكود {code} مسجل بالفعل لهذا الصنف")
-        raise LedgerError(f"الكود {code} مسجل بالفعل: {_describe(other)}")
+            raise LedgerError(_("الكود {code} مسجل بالفعل لهذا الصنف").format(code=code))
+        raise LedgerError(_("الكود {code} مسجل بالفعل: {owner}").format(code=code, owner=_describe(other)))
     con.execute("""INSERT INTO drug_barcodes(drug_id, branch_id, code, kind, created_at, created_by)
                    VALUES(?,?,?,?,?,?)""", (drug_id, branch_id, code, kind, db.now_s(), user["id"] if user else None))
     bname = con.execute("SELECT name FROM branches WHERE id=?", (branch_id,)).fetchone() if branch_id else None
@@ -190,7 +193,7 @@ def add_code(con, user, drug_id, kind, raw, branch_id=None, audit_ip=None, quiet
 def remove_code(con, user, barcode_id, audit_ip=None, note=""):
     row = con.execute("SELECT * FROM drug_barcodes WHERE id=?", (barcode_id,)).fetchone()
     if not row:
-        raise LedgerError("الكود غير موجود")
+        raise LedgerError(_("الكود غير موجود"))
     con.execute("DELETE FROM drug_barcodes WHERE id=?", (barcode_id,))
     db.audit(con, user, "barcode_remove", f"صنف #{row['drug_id']} {KINDS[row['kind']]} {row['code']}"
              + (f" فرع #{row['branch_id']}" if row["branch_id"] else "") + note, audit_ip)

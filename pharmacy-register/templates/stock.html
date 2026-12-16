@@ -1,31 +1,31 @@
 {% extends 'base.html' %}{% from '_macros.html' import branch_switch, stopped_json with context %}
-{% block title %}الأرصدة{% endblock %}
+{% block title %}{{ _('الأرصدة') }}{% endblock %}
 {% block content %}
-<div class="head-row"><h1>الأرصدة</h1>{{ branch_switch('main.stock', branches, branch_id, allow_all=True) }}</div>
-<input type="search" class="search filter" placeholder="امسح الباركود أو ابحث في الأصناف…" data-filter="#stock-table" autocomplete="off" enterkeyhint="search" {{ 'data-intl-only' if branch_id is none }}>
+<div class="head-row"><h1>{{ _('الأرصدة') }}</h1>{{ branch_switch('main.stock', branches, branch_id, allow_all=True) }}</div>
+<input type="search" class="search filter" placeholder="{{ _('امسح الباركود أو ابحث في الأصناف…') }}" data-filter="#stock-table" autocomplete="off" enterkeyhint="search" {{ 'data-intl-only' if branch_id is none }}>
 {{ stopped_json(branch_id) }}
-{% if cash_last is not none %}<p class="cash-last"><b>آخر عدّ للخزينة:</b>
-  {% for b in shown %}{% set c = cash_last.get(b.id) %}<span>{{ b.name }}: {% if c %}<bdi dir="ltr">{{ c.counted_at[:16] }}</bdi> · {{ c.user_name }} · <span class="dq {{ c.result }}">{{ cash_mod.diff_text(c.diff, c.result) }}</span>{% else %}<span class="muted">لا يوجد</span>{% endif %}</span>{% endfor %}
-  <a href="{{ url_for('main.cash_report') }}">التقرير</a></p>{% endif %}
-{% if branch_id is none %}<p class="hint">في عرض كل الفروع يعمل البحث بالباركود الدولي فقط؛ للبحث بكود بي كونيكت اختر فرعًا.</p>{% endif %}
+{% if cash_last is not none %}<p class="cash-last"><b>{{ _('آخر عدّ للخزينة:') }}</b>
+  {% for b in shown %}{% set c = cash_last.get(b.id) %}<span>{{ b.name }}: {% if c %}<bdi dir="ltr">{{ c.counted_at[:16] }}</bdi> · {{ c.user_name }} · <span class="dq {{ c.result }}">{{ cash_mod.diff_text(c.diff, c.result) }}</span>{% else %}<span class="muted">{{ _('لا يوجد') }}</span>{% endif %}</span>{% endfor %}
+  <a href="{{ url_for('main.cash_report') }}">{{ _('التقرير') }}</a></p>{% endif %}
+{% if branch_id is none %}<p class="hint">{{ _('في عرض كل الفروع يعمل البحث بالباركود الدولي فقط؛ للبحث بكود بي كونيكت اختر فرعًا.') }}</p>{% endif %}
 <div class="table-wrap"><table class="grid mid" id="stock-table">
-<thead><tr><th>الصنف</th><th>العبوة</th>{% for b in shown %}<th class="num">{{ b.name }}</th>{% endfor %}{% if shown|length > 1 %}<th class="num">الإجمالي</th>{% endif %}<th class="num">حد الطلب</th></tr></thead>
+<thead><tr><th>{{ _('الصنف') }}</th><th>{{ _('العبوة') }}</th>{% for b in shown %}<th class="num">{{ b.name }}</th>{% endfor %}{% if shown|length > 1 %}<th class="num">{{ _('الإجمالي') }}</th>{% endif %}<th class="num">{{ _('حد الطلب') }}</th></tr></thead>
 <tbody>
 {% for d, qs, lows, cs in rows %}
 <tr class="{{ 'low' if true in lows }}" data-bi="{{ cs.get('intl', [])|join(' ') }}" data-bb="{{ cs.get('bconnect', [])|join(' ') }}">
   <td><b>{{ d.trade_name }}</b> <small>{{ d.strength }}</small><br><small class="muted">{{ d.code }} · {{ d.ingredient }}</small></td>
-  <td class="pack">{% if d.sub_per_main > 1 %}{{ d.main_unit }} = {{ d.sub_per_main }} {{ d.sub_unit }}<br><small>{{ d.sub_unit }} = {{ d.tabs_per_sub }} قرص</small>{% else %}{{ d.main_unit }}{% endif %}</td>
+  <td class="pack">{% if d.sub_per_main > 1 %}{{ unit(d.main_unit) }} = {{ d.sub_per_main }} {{ unit(d.sub_unit, d.sub_per_main) }}<br><small>{{ unit(d.sub_unit) }} = {{ _('{n} قرص').format(n=d.tabs_per_sub) }}</small>{% else %}{{ unit(d.main_unit) }}{% endif %}</td>
   {% for b in shown %}<td class="num"><a class="qty-link {{ 'low' if lows[loop.index0] }}" href="{{ url_for('main.item_card', drug_id=d.id, branch=b.id if g.user.role == 'admin' else None) }}">{{ dfmt(d, qs[loop.index0]) }}</a></td>{% endfor %}
   {% if shown|length > 1 %}<td class="num"><b>{{ dfmt(d, qs|sum) }}</b></td>{% endif %}
-  <td class="num muted">{{ d.min_stock }} {{ d.main_unit }}</td>
+  <td class="num muted">{{ d.min_stock }} {{ unit(d.main_unit, d.min_stock) }}</td>
 </tr>
-{% else %}<tr><td colspan="9" class="empty">لا توجد أصناف. أضفها من الإدارة.</td></tr>{% endfor %}
+{% else %}<tr><td colspan="9" class="empty">{{ _('لا توجد أصناف. أضفها من الإدارة.') }}</td></tr>{% endfor %}
 </tbody></table></div>
-<p class="hint">الأرقام باللون الأحمر عند أو أقل من حد الطلب. اضغط على الرصيد لفتح كارت الصنف.</p>
+<p class="hint">{{ _('الأرقام باللون الأحمر عند أو أقل من حد الطلب. اضغط على الرصيد لفتح كارت الصنف.') }}</p>
 {% if expiring %}
-<h2>تشغيلات قاربت على انتهاء الصلاحية (90 يوم)</h2>
+<h2>{{ _('تشغيلات قاربت على انتهاء الصلاحية (90 يوم)') }}</h2>
 <ul class="expiry">
-{% for e in expiring %}<li class="{{ 'expired' if e.expiry_date < today }}"><b>{{ e.trade_name }}</b> · تشغيلة {{ e.batch_no or '-' }} · صلاحية <b><bdi dir="ltr">{{ e.expiry_date }}</bdi></b>{% if branch_id is none %} · {{ e.branch_name }}{% endif %}</li>{% endfor %}
+{% for e in expiring %}<li class="{{ 'expired' if e.expiry_date < today }}"><b>{{ e.trade_name }}</b> · {{ _('تشغيلة {batch}').format(batch=e.batch_no or '-') }} · {{ _('صلاحية {date}').format(date=Markup('<b><bdi dir="ltr">%s</bdi></b>') % e.expiry_date) }}{% if branch_id is none %} · {{ e.branch_name }}{% endif %}</li>{% endfor %}
 </ul>
 {% endif %}
 {% endblock %}

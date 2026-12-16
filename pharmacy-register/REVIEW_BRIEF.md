@@ -13,10 +13,11 @@ Flask + openpyxl only, no CDN or build step.
 | `storage.py` | SQLite backups (backup API), daily snapshot, prescription images (sniffing, caps, archive/delete), disk usage |
 | `barcodes.py` | barcode / B-Connect code normaliser (`parse_scan`, mirrored by `parseScan` in `static/app.js`), storage form (`canonical`), uniqueness (`conflict`/`add_code`), branch-scoped `resolve` |
 | `exports.py` | openpyxl exports (inspection + detailed sales log, receipts log, register, stock, stocktake), full dump, drug import + template |
+| `i18n.py`, `i18n_en.py` | UI language (Arabic default, English optional): `_()`, `N_()`, `arabic()`/`@arabic_only`, unit names, the app.js string list; `i18n_en.py` is the English catalog (Arabic text is the key) |
 | `app.py` | factory, config, secret key, session/user loading, **CSRF**, security headers, `scope_branch()`, CLI `init-db` / `reset-password` |
 | `views.py` | routes; every stock/movement read or write is scoped through `scope_branch()` or an explicit branch check |
 | `templates/`, `static/` | Jinja templates, hand-written CSS and vanilla JS (client-side only, server re-validates) |
-| `tests/` | pytest (89 tests incl. parametrised cases): `test_ledger.py`, `test_web.py`, `test_rx_suppliers.py`, `test_units.py`, `test_barcodes.py`, `test_sales_log.py` |
+| `tests/` | pytest (186 tests incl. parametrised cases): `test_ledger.py`, `test_web.py`, `test_rx_suppliers.py`, `test_units.py`, `test_barcodes.py`, `test_sales_log.py`, `test_customer.py`, `test_pharm_master.py`, `test_users.py`, `test_cash.py`, `test_i18n.py` |
 
 ## Invariants and where each one is enforced
 1. **Ledger is append-only.** `movements` triggers `movements_no_update` / `movements_no_delete`
@@ -169,6 +170,38 @@ Flask + openpyxl only, no CDN or build step.
     totals. Excel export in house style, audit-logged (`export cash ...`); `cash_count` / `cash_void` audited.
     Admin stock screen shows the last non-voided count per branch. Included in the all-tables dump; the SQLite backup
     copies the whole file. Tests: `tests/test_cash.py`.
+
+## UI language (Arabic / English)
+Presentation-layer only: no schema, validation or stored-value change; Arabic stays the default and renders as before.
+- **Mechanism.** `i18n._(arabic)` returns the English from `i18n_en.EN` when the request's language is `en`, else the
+  Arabic unchanged (the Arabic text is the message id; a missing entry falls back to Arabic). The language comes from
+  the `lang` cookie (`ar`|`en`, anything else = `ar`), resolved into `g.lang` by the first `before_request` hook.
+  Outside a request, and inside `with i18n.arabic():` / `@i18n.arabic_only`, `_()` always returns Arabic.
+  Module constants (role/movement-type/shift/reason labels, governorates, unit words) are marked `N_()` and translated
+  where displayed, never at import. No gettext/Babel, no new dependency.
+- **Route.** `GET /lang/<code>` sets the cookie (1 year, `SameSite=Lax`, `HttpOnly`, `Secure` exactly when the session
+  cookie is) and redirects to `next` only if it is a same-site path (`views.safe_next`: starts with one `/`, no `//`,
+  no backslash, no control characters), else home. Works logged out. The switch is a small pill next to «خروج» in the
+  header, and top corner of the login page; it shows «English» in Arabic and «العربية» in English.
+- **Templates** use the Jinja global `_()` (returns escaped Markup, so `.format()` escapes plain data and keeps
+  `<bdi>` Markup arguments). Sentences with data use named placeholders. `<html lang dir>` follows the language.
+- **JS.** `base.html` renders `{arabic: english}` for the strings in `i18n.JS_MSGS` as `<script type="application/json"
+  id="i18n">` (data, not script, so the CSP is unchanged; `{}` in Arabic). `app.js` `T(text, args)` falls back to the
+  Arabic. Plural unit names for English (`2 boxes`) come in the same block as `pl:<word>` keys (`i18n_en.EN_PLURAL`).
+- **CSS.** Direction-specific rules were switched to logical properties (`text-align: start`, `margin-inline-end`,
+  `border-start-start-radius` …); the Arabic placeholder override on the barcode field is scoped to `html[dir=rtl]`.
+- **Deliberately stays Arabic in English mode:** every Excel export, the full dump, the import template and the drug
+  import (all of `exports.py` runs under `arabic_only`, including its error/summary messages); text written to the
+  database: audit-log details, app-generated movement notes (transfer «إلى/من الفرع», stocktake «جرد #N»; these are
+  *displayed* translated via `views.note_text` when they match the generated pattern), stored cash reasons and the
+  governorate (option values stay Arabic; only labels are translated); user-typed data (names, notes, reasons, custom
+  unit words, the default pharmacy name «الصيدلية» until the admin changes it); the CLI; the confirmation word «حذف» on
+  the backup tab (the check compares that exact word).
+- **Tests** (`tests/test_i18n.py`): catalog completeness and no unused entries (static scan of `_()`/`N_()` in Python,
+  `_()` in templates, `T()` in app.js); no Arabic literal in templates outside `_()` (allowlist: «العربية»); identical
+  `{placeholder}` sets; every main screen for each role rendered in English with Latin seed data contains no Arabic
+  outside `value=`/`data-` attributes; `/lang` cookie, fallback and open-redirect cases; exports, audit details, stored
+  governorate and cash reason stay Arabic with `lang=en`; `dir` is `rtl`/`ltr`.
 
 ## Known limitations / things worth a second look
 - Balance checks use the *current* total, not the balance at the (back-dated) business time, so the running

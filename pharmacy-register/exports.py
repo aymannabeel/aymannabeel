@@ -1,4 +1,7 @@
-"""Excel (openpyxl): inspection exports, full dump, drug master import + template."""
+"""Excel (openpyxl): inspection exports, full dump, drug master import + template.
+
+Always Arabic, whatever the UI language: every public function runs under i18n.arabic() so shared formatters
+(ledger.fmt_qty units, cash.diff_text, barcode messages) cannot leak English into files for the inspector."""
 import io
 import re
 
@@ -9,6 +12,7 @@ from openpyxl.utils import get_column_letter
 import barcodes
 import db
 import ledger
+from i18n import arabic_only
 from ledger import LedgerError, TYPE_LABELS
 
 BOLD = Font(bold=True)
@@ -115,6 +119,7 @@ def bconnect_of(con):
     return out
 
 
+@arabic_only
 def sales_log(con, user, branch_id, branch_name, date_from, date_to, drug_id=None, q=None, hide_reversed=True):
     """«نسخة تفصيلية»: every column we hold (internal ids, sub-unit numbers, photo, late entry)."""
     wb = book()
@@ -164,6 +169,7 @@ def _print_ready(ws, branch_name, title):
     ws.oddHeader.center.text = f"{title} — {branch_name}"
 
 
+@arabic_only
 def sales_inspection(con, user, branch_id, branch_name, date_from, date_to, drug_id=None, q=None,
                      hide_reversed=True):
     """«نسخة التفتيش»: one branch, print-ready. Sheet 1 = customer sales only; sheet «تحويلات إلى الفروع» =
@@ -236,6 +242,7 @@ def sales_inspection(con, user, branch_id, branch_name, date_from, date_to, drug
     return save(wb), len(sales) - n_rev
 
 
+@arabic_only
 def receipts_log(con, user, branch_id, branch_name, date_from, date_to, drug_id=None, supplier_id=None,
                  invoice=None, hide_reversed=True):
     """One branch. Purchases and transfers received from another branch (shown as وارد, supplier
@@ -271,6 +278,7 @@ def ref_text(m):
     return m["notes"]
 
 
+@arabic_only
 def drug_register(con, user, branch_id, branch_name, date_from, date_to, drug_id=None):
     wb = book()
     drugs = con.execute("SELECT * FROM drugs WHERE (? IS NULL OR id=?) ORDER BY code",
@@ -306,6 +314,7 @@ def drug_register(con, user, branch_id, branch_name, date_from, date_to, drug_id
     return save(wb)
 
 
+@arabic_only
 def stock_summary(con, user, branches, upto_date=None):
     """branches: list of branch rows (one or all). Per branch: boxes, loose strips, total strips."""
     wb = book()
@@ -340,6 +349,7 @@ def stock_summary(con, user, branches, upto_date=None):
     return save(wb)
 
 
+@arabic_only
 def stocktake_report(con, user, branch_id, branch_name, date_from=None, date_to=None, stocktake_id=None):
     wb = book()
     cols = [("رقم الجرد", 9), ("التاريخ", 17), ("الفرع", 14), ("بواسطة", 18), ("كود", 9), ("الصنف", 26),
@@ -364,6 +374,7 @@ def stocktake_report(con, user, branch_id, branch_name, date_from=None, date_to=
     return save(wb)
 
 
+@arabic_only
 def cash_report(con, user, rows, totals, branch_name, date_from, date_to, show_voided=False):
     """«تقرير الخزينة»: drawer counts vs the B-Connect balance. Amounts as numbers (EGP, 2 decimals)."""
     import cash
@@ -406,6 +417,7 @@ def cash_report(con, user, rows, totals, branch_name, date_from, date_to, show_v
     return save(wb)
 
 
+@arabic_only
 def full_dump(con, user):
     wb = book()
     tables = ["branches", "users", "drugs", "drug_barcodes", "drug_origin", "suppliers", "movements", "stocktakes", "stocktake_lines",
@@ -427,6 +439,7 @@ IMPORT_COLS = ["الكود", "الاسم التجاري", "المادة الفع
 OPEN_MAIN, OPEN_SUB = "رصيد افتتاحي بالوحدة الكبرى - ", "رصيد افتتاحي بالوحدة الصغرى - "
 
 
+@arabic_only
 def import_template(con):
     wb = Workbook()
     ws = wb.active
@@ -449,6 +462,7 @@ def import_template(con):
     return save(wb)
 
 
+@arabic_only
 def import_drugs(con, user, data):
     """Upsert drugs by code; optional opening balance per branch in main + sub units (only if that
     branch/drug has no movements yet). All-or-nothing. Returns a summary string."""

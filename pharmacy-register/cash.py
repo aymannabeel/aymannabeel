@@ -9,12 +9,14 @@ import re
 
 import db
 import ledger
+from i18n import N_, _
 from ledger import LedgerError
 
-SHIFTS = {"receive": "استلام وردية", "handover": "تسليم وردية", "spot": "جرد مفاجئ"}
+# Labels/reasons stay Arabic here (stored reason text, audit, exports); translate where displayed.
+SHIFTS = {"receive": N_("استلام وردية"), "handover": N_("تسليم وردية"), "spot": N_("جرد مفاجئ")}
 NOTES = (200, 100, 50, 20, 10, 5, 1)           # EGP notes in the denomination helper
-REASONS = ("غير معروف", "فكة", "مصروف لم يُسجَّل", "خطأ في فاتورة", "أخرى")
-RESULT_LABELS = {"match": "مطابق", "short": "عجز", "surplus": "زيادة"}
+REASONS = (N_("غير معروف"), N_("فكة"), N_("مصروف لم يُسجَّل"), N_("خطأ في فاتورة"), N_("أخرى"))
+RESULT_LABELS = {"match": N_("مطابق"), "short": N_("عجز"), "surplus": N_("زيادة")}
 MAX_PIASTRES = 100_000_000 * 100               # 100 million EGP: anything above is a typo
 
 _SEP = str.maketrans({"٫": ".", "٬": None, ",": None, "،": None, " ": None, " ": None})
@@ -25,14 +27,14 @@ def parse_money(raw, label, required=True):
     s = (raw or "").strip().translate(ledger._DIGITS).translate(_SEP)
     if not s:
         if required:
-            raise LedgerError(f"{label} مطلوب")
+            raise LedgerError(_("{label} مطلوب").format(label=_(label)))
         return None
     m = re.fullmatch(r"(\d{1,9})(?:\.(\d{1,2}))?", s)
     if not m:
-        raise LedgerError(f"{label}: اكتب مبلغًا صحيحًا بالجنيه (حتى قرشين بعد العلامة العشرية)")
+        raise LedgerError(_("{label}: اكتب مبلغًا صحيحًا بالجنيه (حتى قرشين بعد العلامة العشرية)").format(label=_(label)))
     p = int(m.group(1)) * 100 + int((m.group(2) or "0").ljust(2, "0"))
     if p > MAX_PIASTRES:
-        raise LedgerError(f"{label}: المبلغ كبير جدًا")
+        raise LedgerError(_("{label}: المبلغ كبير جدًا").format(label=_(label)))
     return p
 
 
@@ -41,7 +43,7 @@ def parse_count(raw, label):
     if not s:
         return 0
     if not re.fullmatch(r"\d{1,6}", s):
-        raise LedgerError(f"عدد أوراق {label}: اكتب رقمًا صحيحًا")
+        raise LedgerError(_("عدد أوراق {label}: اكتب رقمًا صحيحًا").format(label=label))
     return int(s)
 
 
@@ -53,19 +55,26 @@ def egp(p):
 
 
 def money(p):
-    return f"{egp(p)} جنيه"
+    return _("{amount} جنيه").format(amount=egp(p))
 
 
 def diff_text(diff, result):
-    """Same wording as stocktake differences: مطابق / عجز 35.50 جنيه / زيادة 10 جنيه."""
+    """Same wording as stocktake differences: مطابق / عجز 35.50 جنيه / زيادة 10 جنيه (UI language; audit and
+    exports call it under i18n.arabic())."""
     if result == "match":
-        return "مطابق"
-    return f"{RESULT_LABELS[result]} {money(abs(diff))}"
+        return _("مطابق")
+    return (_("عجز {qty}") if result == "short" else _("زيادة {qty}")).format(qty=money(abs(diff)))
+
+
+def reason_label(reason):
+    """Stored reason «choice — text» with the choice shown in the UI language (the text as typed)."""
+    choice, sep, rest = (reason or "").partition(" — ")
+    return (_(choice) if choice in REASONS else choice) + sep + rest
 
 
 def tolerance(con):
     try:
-        return parse_money(db.get_setting(con, "cash_tolerance") or "0", "هامش التطابق", required=False) or 0
+        return parse_money(db.get_setting(con, "cash_tolerance") or "0", N_("هامش التطابق"), required=False) or 0
     except LedgerError:
         return 0
 
@@ -80,14 +89,14 @@ def counted_from_form(form):
     """Server-side total. A total sent by the browser is never trusted: it is recomputed from the
     note counts (+ coins), or taken from the direct-total field when that mode is chosen."""
     if form.get("direct"):
-        return parse_money(form.get("direct_total"), "الإجمالي المعدود"), ""
-    counts = {str(n): parse_count(form.get(f"n{n}"), f"{n} جنيه") for n in NOTES}
-    coins = parse_money(form.get("coins"), "الفكة / العملات", required=False) or 0
+        return parse_money(form.get("direct_total"), N_("الإجمالي المعدود")), ""
+    counts = {str(n): parse_count(form.get(f"n{n}"), _("{amount} جنيه").format(amount=n)) for n in NOTES}
+    coins = parse_money(form.get("coins"), N_("الفكة / العملات"), required=False) or 0
     if not any(counts.values()) and not coins and not (form.get("coins") or "").strip():
-        raise LedgerError("أدخل عدد الأوراق لكل فئة (أو اختر «إدخال الإجمالي مباشرة»)")
+        raise LedgerError(_("أدخل عدد الأوراق لكل فئة (أو اختر «إدخال الإجمالي مباشرة»)"))
     total = sum(n * 100 * c for n, c in ((int(k), v) for k, v in counts.items())) + coins
     if total > MAX_PIASTRES:
-        raise LedgerError("الإجمالي كبير جدًا")
+        raise LedgerError(_("الإجمالي كبير جدًا"))
     den = {k: v for k, v in counts.items() if v}
     if coins:
         den["coins"] = coins
@@ -98,9 +107,9 @@ def record(con, user, branch_id, form, nonce=None):
     """Validate and insert one count. Returns the new id."""
     shift = form.get("shift") or "receive"
     if shift not in SHIFTS:
-        raise LedgerError("اختر نوع العدّ")
+        raise LedgerError(_("اختر نوع العدّ"))
     counted, den = counted_from_form(form)
-    bconnect = parse_money(form.get("bconnect"), "رصيد الخزينة في بي كونيكت")
+    bconnect = parse_money(form.get("bconnect"), N_("رصيد الخزينة في بي كونيكت"))
     tol = tolerance(con)
     diff = counted - bconnect
     result = classify(diff, tol)
@@ -109,15 +118,15 @@ def record(con, user, branch_id, form, nonce=None):
         choice = (form.get("reason_choice") or "").strip()
         text = (form.get("reason_text") or "").strip()[:200]
         if choice not in REASONS:
-            raise LedgerError("يوجد فرق: اختر السبب (يمكن اختيار «غير معروف»)")
+            raise LedgerError(_("يوجد فرق: اختر السبب (يمكن اختيار «غير معروف»)"))
         if choice == "أخرى" and len(text) < 2:
-            raise LedgerError("اكتب السبب عند اختيار «أخرى»")
+            raise LedgerError(_("اكتب السبب عند اختيار «أخرى»"))
         reason = choice + (f" — {text}" if text else "")
     received_from = (form.get("received_from") or "").strip()[:80]
     notes = (form.get("notes") or "").strip()[:300]
     with db.immediate(con):
         ledger._claim_nonce(con, nonce)
-        ledger._active(con, "branches", branch_id, "الفرع")
+        ledger._active(con, "branches", branch_id, N_("الفرع"))
         return con.execute(
             """INSERT INTO cash_counts(branch_id, counted_at, created_by, shift, received_from, counted, bconnect,
                                        diff, tolerance, result, denominations, reason, notes)
@@ -130,15 +139,15 @@ def void(con, user, count_id, reason, allowed_branch=None):
     """Mark a count «ملغى» (the count row itself is never touched). allowed_branch None = any (admin)."""
     reason = (reason or "").strip()
     if len(reason) < 3:
-        raise LedgerError("سبب الإلغاء مطلوب")
+        raise LedgerError(_("سبب الإلغاء مطلوب"))
     with db.immediate(con):
         row = con.execute("SELECT * FROM cash_counts WHERE id=?", (count_id,)).fetchone()
         if not row:
-            raise LedgerError("العدّ غير موجود")
+            raise LedgerError(_("العدّ غير موجود"))
         if allowed_branch is not None and row["branch_id"] != allowed_branch:
             raise PermissionError
         if con.execute("SELECT 1 FROM cash_voids WHERE count_id=?", (count_id,)).fetchone():
-            raise LedgerError("هذا العدّ ملغى بالفعل")
+            raise LedgerError(_("هذا العدّ ملغى بالفعل"))
         con.execute("INSERT INTO cash_voids(count_id, voided_at, voided_by, reason) VALUES(?,?,?,?)",
                     (count_id, db.now_s(), user["id"], reason))
     return row
@@ -218,7 +227,7 @@ def denomination_list(row):
     if not row["denominations"]:
         return []
     d = json.loads(row["denominations"])
-    out = [(f"{n} جنيه", d[str(n)], n * 100 * d[str(n)]) for n in NOTES if d.get(str(n))]
+    out = [(_("{amount} جنيه").format(amount=n), d[str(n)], n * 100 * d[str(n)]) for n in NOTES if d.get(str(n))]
     if d.get("coins"):
-        out.append(("فكة / عملات", None, d["coins"]))
+        out.append((_("فكة / عملات"), None, d["coins"]))
     return out

@@ -9,6 +9,7 @@ import sqlite3
 import zipfile
 
 import db
+from i18n import _
 from ledger import LedgerError
 
 KEEP_DAILY = 14
@@ -57,15 +58,15 @@ def read_upload(file_storage=None, data_url=""):
         try:
             data = base64.b64decode(data_url.split(",", 1)[-1], validate=True)
         except (binascii.Error, ValueError):
-            raise LedgerError("صورة الروشتة غير صالحة") from None
+            raise LedgerError(_("صورة الروشتة غير صالحة")) from None
     elif file_storage is not None and file_storage.filename:
         data = file_storage.read(MAX_IMAGE_BYTES + 1)
     if not data:
         return None
     if len(data) > MAX_IMAGE_BYTES:
-        raise LedgerError("حجم صورة الروشتة كبير جدًا (الحد 400 كيلوبايت)")
+        raise LedgerError(_("حجم صورة الروشتة كبير جدًا (الحد 400 كيلوبايت)"))
     if not sniff(data):
-        raise LedgerError("صورة الروشتة يجب أن تكون JPG أو PNG")
+        raise LedgerError(_("صورة الروشتة يجب أن تكون JPG أو PNG"))
     return data
 
 

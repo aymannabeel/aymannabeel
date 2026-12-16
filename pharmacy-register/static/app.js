@@ -2,6 +2,18 @@
 (function () {
   'use strict';
   var ROOT = document.body.dataset.root || '';
+  /* UI strings: the Arabic text is the key; English comes from the JSON block base.html renders (empty in Arabic).
+     T(text, {name: x}) fills {name} placeholders. */
+  var I18N = (function () {
+    var e = document.getElementById('i18n');
+    try { return e ? JSON.parse(e.textContent) : {}; } catch (x) { return {}; }
+  })();
+  function T(s, args) {
+    var t = I18N[s] || s;
+    return args ? t.replace(/\{(\w+)\}/g, function (m, k) { return k in args ? args[k] : m; }) : t;
+  }
+  /* Unit name for a count: English plural when n != 1 ('2 boxes'); Arabic unchanged (no 'pl:' keys). */
+  function UN(w, n) { return (n !== 1 && I18N['pl:' + w]) || w; }
   var AR = '٠١٢٣٤٥٦٧٨٩', FA = '۰۱۲۳۴۵۶۷۸۹';
   function ascii(s) {
     return String(s || '').replace(/[٠-٩]/g, function (d) { return AR.indexOf(d); })
@@ -21,19 +33,20 @@
   function fmtQty(q, spm, main, sub) {
     q = parseInt(q, 10) || 0; spm = Math.max(parseInt(spm, 10) || 1, 1);
     var neg = q < 0; q = Math.abs(q);
-    if (spm === 1) return (neg ? '-' : '') + q + ' ' + main;
+    if (spm === 1) return (neg ? '-' : '') + q + ' ' + UN(main, q);
     var b = Math.floor(q / spm), r = q % spm, parts = [];
-    if (b) parts.push(b + ' ' + main);
-    if (r) parts.push(r + ' ' + sub);
-    var t = parts.join(' + ') || ('0 ' + main);
+    if (b) parts.push(b + ' ' + UN(main, b));
+    if (r) parts.push(r + ' ' + UN(sub, r));
+    var t = parts.join(' + ') || ('0 ' + UN(main, 0));
     return neg ? '-' + (parts.length > 1 ? '(' + t + ')' : t) : t;
   }
   window.fmtQty = fmtQty;
   /* Same rules as ledger.fmt_diff / diff_kind: signed difference as RTL-friendly words. */
   function fmtDiff(q, spm, main, sub) {
     q = parseInt(q, 10) || 0;
-    if (q === 0) return 'مطابق';
-    return (q < 0 ? 'عجز ' : 'زيادة ') + fmtQty(Math.abs(q), spm, main, sub);
+    if (q === 0) return T('مطابق');
+    var a = { qty: fmtQty(Math.abs(q), spm, main, sub) };
+    return q < 0 ? T('عجز {qty}', a) : T('زيادة {qty}', a);
   }
   function diffKind(q) { return q < 0 ? 'short' : (q > 0 ? 'surplus' : 'match'); }
   function num(v) { return parseInt(ascii(v), 10) || 0; }
@@ -100,8 +113,8 @@
     }
     return null;
   }
-  var MSG_UNKNOWN = 'الباركود غير مسجل لأي صنف';
-  function stoppedMsg(c) { return 'الصنف «' + c.name + '» موقوف (غير مفعّل) ولا يمكن اختياره'; }
+  var MSG_UNKNOWN = T('الباركود غير مسجل لأي صنف'), MSG_NONAME = T('لا يوجد صنف بهذا الاسم');
+  function stoppedMsg(c) { return T('الصنف «{name}» موقوف (غير مفعّل) ولا يمكن اختياره', { name: c.name }); }
   function msgBox(after) {
     var m = after.parentNode.querySelector('.scan-msg');
     if (!m) { m = el('p', 'scan-msg'); m.setAttribute('role', 'alert'); m.hidden = true; after.insertAdjacentElement('afterend', m); }
@@ -140,7 +153,7 @@
       clearTimeout(timer); msg.clear();
       hidden.value = d.id; p.dataset.balance = d.balance;
       p.querySelector('.pname').textContent = d.name + ' ' + d.strength;
-      p.querySelector('.ppack').textContent = d.spm > 1 ? '(' + d.main + ' = ' + d.spm + ' ' + d.sub + ')' : '';
+      p.querySelector('.ppack').textContent = d.spm > 1 ? '(' + d.main + ' = ' + d.spm + ' ' + UN(d.sub, d.spm) + ')' : '';
       applyUnits(d);
       show(d); picked.hidden = false; search.hidden = true; list.hidden = true;
       getJSON('/api/balance?drug_id=' + d.id + '&branch=' + p.dataset.branch, function (j) {
@@ -151,13 +164,13 @@
     }
     function prefill(sc) {  /* GS1 expiry / batch -> receipt fields, only if empty */
       var f = p.form, done = [];
-      [['expiry_date', sc.expiry, 'الصلاحية'], ['batch_no', sc.batch, 'التشغيلة']].forEach(function (x) {
+      [['expiry_date', sc.expiry, T('الصلاحية')], ['batch_no', sc.batch, T('التشغيلة')]].forEach(function (x) {
         var i = f && f.querySelector('[name=' + x[0] + ']');
         if (i && x[1] && !i.value) { i.value = x[1]; done.push(x[2]); }
       });
       if (done.length) {
         var n = f.querySelector('.from-barcode') || el('p', 'hint from-barcode');
-        n.textContent = 'تم ملء ' + done.join(' و') + ' من الباركود — راجعها قبل الحفظ.';
+        n.textContent = T('تم ملء {fields} من الباركود — راجعها قبل الحفظ.', { fields: done.join(T(' و')) });
         f.querySelector('[name=expiry_date]').closest('.row').insertAdjacentElement('afterend', n);
       }
     }
@@ -190,7 +203,7 @@
         b.addEventListener('click', function () { choose(d); });
         list.appendChild(b);
       });
-      if (!list.children.length) list.appendChild(el('div', 'empty', looksLikeCode(search.value) ? MSG_UNKNOWN : 'لا يوجد صنف بهذا الاسم'));
+      if (!list.children.length) list.appendChild(el('div', 'empty', looksLikeCode(search.value) ? MSG_UNKNOWN : MSG_NONAME));
     }
     function enter() {
       clearTimeout(timer);
@@ -199,8 +212,8 @@
       if (pickScan(v)) return;
       var m = textMatches();
       if (m.length === 1) { choose(m[0]); return; }
-      if (m.length > 1) { msg.say('أكثر من صنف مطابق — اختر من القائمة'); return; }
-      msg.say(looksLikeCode(v) ? MSG_UNKNOWN : 'لا يوجد صنف بهذا الاسم');
+      if (m.length > 1) { msg.say(T('أكثر من صنف مطابق — اختر من القائمة')); return; }
+      msg.say(looksLikeCode(v) ? MSG_UNKNOWN : MSG_NONAME);
       search.focus(); search.select();
     }
     p.form = search.form;
@@ -267,7 +280,7 @@
         var picker = form.querySelector('[data-picker]');
         if (picker && picker.pickCode && picker.pickCode(code)) return;
         var lab = t.closest('label'), name = lab ? lab.childNodes[0].textContent.trim() : '';
-        if (picker && picker.say) picker.say('تمت قراءة باركود داخل خانة «' + name + '» وتم تجاهله. لتغيير الصنف اضغط «تغيير».');
+        if (picker && picker.say) picker.say(T('تمت قراءة باركود داخل خانة «{name}» وتم تجاهله. لتغيير الصنف اضغط «تغيير».', { name: name }));
         return;
       }
       var fs = fields(), i = fs.indexOf(t);
@@ -310,9 +323,13 @@
       });
     };
     var dg = function (n) { return ascii(f(n).value).replace(/\D/g, ''); };
-    var line = function (j) { return [j.customer_name, j.customer_phone, j.national_id, j.governorate].filter(Boolean).join(' · '); };
+    var govLabel = function (v) {  /* stored Arabic name -> the select's (translated) label */
+      var o = Array.prototype.filter.call(f('governorate').options, function (x) { return x.value === v; })[0];
+      return o ? o.textContent : v;
+    };
+    var line = function (j) { return [j.customer_name, j.customer_phone, j.national_id, j.governorate && govLabel(j.governorate)].filter(Boolean).join(' · '); };
     var useBtn = function (j, label) {
-      var b = el('button', 'btn small', label || 'استخدام'); b.type = 'button';
+      var b = el('button', 'btn small', label || T('استخدام')); b.type = 'button';
       b.addEventListener('click', function () { fill(j, true); box.hidden = true; });
       return b;
     };
@@ -321,8 +338,8 @@
       box.innerHTML = ''; box.classList.remove('warn');
       if (p && n && p.national_id !== n.national_id) {
         box.classList.add('warn');
-        box.appendChild(el('b', 'sg-title', 'هذا الرقم القومي مسجل باسم آخر'));
-        [[p, 'المسجل بهذا الموبايل: '], [n, 'المسجل بهذا الرقم القومي: ']].forEach(function (x) {
+        box.appendChild(el('b', 'sg-title', T('هذا الرقم القومي مسجل باسم آخر')));
+        [[p, T('المسجل بهذا الموبايل: ')], [n, T('المسجل بهذا الرقم القومي: ')]].forEach(function (x) {
           var row = el('div', 'sg-row'); row.appendChild(el('span', '', x[1] + line(x[0]))); row.appendChild(useBtn(x[0])); box.appendChild(row);
         });
         box.hidden = false; return;
@@ -334,12 +351,12 @@
                   (typedPhone && j.customer_phone && typedPhone !== j.customer_phone);
       if (clash) {
         box.classList.add('warn');
-        box.appendChild(el('span', '', 'بيانات عميل سابق تختلف عما كتبته: ' + line(j)));
+        box.appendChild(el('span', '', T('بيانات عميل سابق تختلف عما كتبته: ') + line(j)));
         box.appendChild(useBtn(j));
       } else {
         var nameEmpty = !name;
         fill(j, false);
-        box.appendChild(el('span', '', (nameEmpty ? 'تم ملء بيانات عميل سابق: ' : 'عميل سابق بهذا الرقم: ') + line(j)));
+        box.appendChild(el('span', '', (nameEmpty ? T('تم ملء بيانات عميل سابق: ') : T('عميل سابق بهذا الرقم: ')) + line(j)));
         if (!nameEmpty && name !== j.customer_name) box.appendChild(useBtn(j));
       }
       box.hidden = false;
@@ -388,12 +405,12 @@
         hiddenData.value = data;
         inp.removeAttribute('name');  // send only the compressed copy
         prev.querySelector('img').src = data;
-        prev.querySelector('span').textContent = 'حجم الصورة بعد الضغط: ' + Math.round(data.length * 0.75 / 1024) + ' KB';
+        prev.querySelector('span').textContent = T('حجم الصورة بعد الضغط: {kb} KB', { kb: Math.round(data.length * 0.75 / 1024) });
         prev.hidden = false;
       };
       img.onerror = function () {
         URL.revokeObjectURL(url);
-        alert('تعذر قراءة الصورة. صوّر الروشتة مرة أخرى.');
+        alert(T('تعذر قراءة الصورة. صوّر الروشتة مرة أخرى.'));
         inp.value = '';
       };
       img.src = url;
@@ -442,8 +459,8 @@
       var st = stoppedHit(parseScan(v));
       if (!vis.length && st) { msg.say(stoppedMsg(st)); inp.select(); return; }
       if (!vis.length) {
-        msg.say(!looksLikeCode(v) ? 'لا يوجد صنف بهذا الاسم' : inp.hasAttribute('data-intl-only')
-          ? 'الباركود غير مسجل كباركود دولي. للبحث بكود بي كونيكت اختر فرعًا أولاً.' : MSG_UNKNOWN);
+        msg.say(!looksLikeCode(v) ? MSG_NONAME : inp.hasAttribute('data-intl-only')
+          ? T('الباركود غير مسجل كباركود دولي. للبحث بكود بي كونيكت اختر فرعًا أولاً.') : MSG_UNKNOWN);
         inp.select(); return;
       }
       if (vis.length === 1) {
@@ -463,7 +480,7 @@
     form.addEventListener('submit', function (e) {
       var picker = form.querySelector('[data-picker]');
       if (picker && !picker.querySelector('input[name=drug_id]').value) {
-        e.preventDefault(); alert('اختر الصنف أولاً'); picker.querySelector('.search').focus(); return;
+        e.preventDefault(); alert(T('اختر الصنف أولاً')); picker.querySelector('.search').focus(); return;
       }
       var op = form.querySelector('input[name=op]');
       var outgoing = form.hasAttribute('data-sale') || (op && op.value !== 'receipt' && op.value !== 'return');
@@ -471,16 +488,16 @@
       if (picker && q) {
         var spm = parseInt(picker.dataset.spm, 10) || 1, unit = form.querySelector('input[name=unit]:checked');
         var want = unit ? num(q.value) * (unit.value === 'main' ? spm : 1) : num(q.value) * spm + (qs ? num(qs.value) : 0);
-        if (want <= 0) { e.preventDefault(); alert('اكتب الكمية'); q.focus(); return; }
+        if (want <= 0) { e.preventDefault(); alert(T('اكتب الكمية')); q.focus(); return; }
         if (outgoing && want > parseInt(picker.dataset.balance, 10)) {
           e.preventDefault();
-          alert('الكمية أكبر من الرصيد المتاح (' + picker.querySelector('[data-balance]').textContent + ')'); return;
+          alert(T('الكمية أكبر من الرصيد المتاح ({balance})', { balance: picker.querySelector('[data-balance]').textContent })); return;
         }
       }
       if (form.dataset.confirm && !confirm(form.dataset.confirm)) { e.preventDefault(); return; }
       if (form.hasAttribute('data-once')) {
         form.querySelectorAll('button:not([type=button])').forEach(function (b) {
-          b.disabled = true; b.dataset.label = b.textContent; b.textContent = 'جارٍ الحفظ…';
+          b.disabled = true; b.dataset.label = b.textContent; b.textContent = T('جارٍ الحفظ…');
         });
       }
     });
@@ -523,13 +540,14 @@
       denoms.hidden = direct.checked; dbox.hidden = !direct.checked;
       dtotal.required = direct.checked;
       var c = counted(), b = bcon.value.trim() ? piastres(bcon.value) : null;
-      totalEl.textContent = c === null ? '—' : (isNaN(c) ? 'رقم غير صحيح' : egp(c) + ' جنيه');
+      totalEl.textContent = c === null ? '—' : (isNaN(c) ? T('رقم غير صحيح') : T('{amount} جنيه', { amount: egp(c) }));
       var kind = '', text = '—';
       if (c !== null && b !== null && !isNaN(c) && !isNaN(b)) {
         var d = c - b;
         kind = Math.abs(d) <= tol ? 'match' : (d < 0 ? 'short' : 'surplus');
-        text = kind === 'match' ? 'مطابق' : (kind === 'short' ? 'عجز ' : 'زيادة ') + egp(Math.abs(d)) + ' جنيه';
-        if (kind === 'match' && d) text += ' (فرق ' + egp(Math.abs(d)) + ' داخل الهامش)';
+        var amt = T('{amount} جنيه', { amount: egp(Math.abs(d)) });
+        text = kind === 'match' ? T('مطابق') : (kind === 'short' ? T('عجز {qty}', { qty: amt }) : T('زيادة {qty}', { qty: amt }));
+        if (kind === 'match' && d) text += ' ' + T('(فرق {amount} داخل الهامش)', { amount: egp(Math.abs(d)) });
       }
       diffEl.textContent = text;
       diffEl.className = 'dq' + (kind ? ' ' + kind : '');

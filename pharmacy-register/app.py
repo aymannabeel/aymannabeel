@@ -12,9 +12,11 @@ from markupsafe import Markup
 from werkzeug.security import generate_password_hash
 
 import db
+import i18n
+from i18n import N_, _
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-ROLE_LABELS = {"seller": "بائع", "pharmacist": "صيدلي", "admin": "مدير"}
+ROLE_LABELS = {"seller": N_("بائع"), "pharmacist": N_("صيدلي"), "admin": N_("مدير")}  # translate at display
 
 
 def _secret_key(instance):
@@ -56,6 +58,8 @@ def create_app(test_config=None):
         if con is not None:
             con.close()
 
+    i18n.init_app(app)  # first before_request hook: g.lang is set before anything below can raise
+
     @app.before_request
     def _load_user_and_csrf():
         g.user = None
@@ -68,14 +72,14 @@ def create_app(test_config=None):
                     g.user = u
                 else:
                     session.clear()
-                    flash("الحساب موقوف", "error")
+                    flash(_("الحساب موقوف"), "error")
                     return redirect(url_for("main.login"))
             else:
                 session.clear()
         if request.method == "POST":
             sent = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token") or ""
             if not sent or not hmac.compare_digest(sent.encode(), session.get("csrf", "").encode()):
-                abort(400, "انتهت صلاحية الصفحة أو الطلب غير صالح. ارجع وأعد المحاولة.")
+                abort(400, _("انتهت صلاحية الصفحة أو الطلب غير صالح. ارجع وأعد المحاولة."))
 
     @app.after_request
     def _headers(resp):
@@ -212,7 +216,7 @@ def scope_branch(requested=None, allow_all=False):
             return None
         row = get_db().execute("SELECT id FROM branches WHERE active=1 ORDER BY id LIMIT 1").fetchone()
         if not row:
-            abort(400, "لا توجد فروع مفعّلة")
+            abort(400, _("لا توجد فروع مفعّلة"))
         return row["id"]
     if not requested.isdigit() or not get_db().execute("SELECT 1 FROM branches WHERE id=?", (requested,)).fetchone():
         abort(404)

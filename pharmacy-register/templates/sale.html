@@ -1,73 +1,73 @@
 {% extends 'base.html' %}{% from '_macros.html' import drug_picker, branch_switch with context %}
-{% block title %}بيع جديد{% endblock %}
+{% block title %}{{ _('بيع جديد') }}{% endblock %}
 {% block content %}
-<div class="head-row"><h1>بيع جديد <small>{{ branch_name }}</small></h1>{{ branch_switch('main.sale', branches, branch_id) }}</div>
+<div class="head-row"><h1>{{ _('بيع جديد') }} <small>{{ branch_name }}</small></h1>{{ branch_switch('main.sale', branches, branch_id) }}</div>
 <form method="post" enctype="multipart/form-data" class="card form" data-once data-sale data-scan-guard data-branch="{{ branch_id }}">
   {{ csrf_field() }}<input type="hidden" name="nonce" value="{{ nonce }}"><input type="hidden" name="branch_id" value="{{ branch_id }}">
   {{ drug_picker(drugs, branch_id, form.get('drug_id'), autofocus=True) }}
   <div class="qty-row">
-    <label class="qty">الكمية
-      <span class="stepper"><button type="button" data-step="-1" aria-label="أقل">−</button>
+    <label class="qty">{{ _('الكمية') }}
+      <span class="stepper"><button type="button" data-step="-1" aria-label="{{ _('أقل') }}">−</button>
       <input name="qty" inputmode="numeric" value="{{ form.get('qty', '1') }}" required autocomplete="off">
-      <button type="button" data-step="1" aria-label="أكثر">+</button></span></label>
-    <div class="unit-toggle" data-unit-toggle role="radiogroup" aria-label="الوحدة">
-      <label><input type="radio" name="unit" value="main" {{ 'checked' if form.get('unit', 'main') != 'sub' }}><span data-name="main">علبة</span></label>
-      <label><input type="radio" name="unit" value="sub" {{ 'checked' if form.get('unit') == 'sub' }}><span data-name="sub">شريط</span></label>
+      <button type="button" data-step="1" aria-label="{{ _('أكثر') }}">+</button></span></label>
+    <div class="unit-toggle" data-unit-toggle role="radiogroup" aria-label="{{ _('الوحدة') }}">
+      <label><input type="radio" name="unit" value="main" {{ 'checked' if form.get('unit', 'main') != 'sub' }}><span data-name="main">{{ _('علبة') }}</span></label>
+      <label><input type="radio" name="unit" value="sub" {{ 'checked' if form.get('unit') == 'sub' }}><span data-name="sub">{{ _('شريط') }}</span></label>
     </div>
   </div>
-  <fieldset><legend>بيانات العميل</legend>
+  <fieldset><legend>{{ _('بيانات العميل') }}</legend>
   <div class="row">
-    <label>رقم الموبايل<input name="customer_phone" type="tel" inputmode="tel" maxlength="14" required value="{{ form.get('customer_phone', '') }}" placeholder="01xxxxxxxxx" data-lookup="phone"></label>
-    <label>الرقم القومي (14 رقم)<input name="national_id" inputmode="numeric" maxlength="14" required value="{{ form.get('national_id', '') }}" data-lookup="nid"></label>
+    <label>{{ _('رقم الموبايل') }}<input name="customer_phone" type="tel" inputmode="tel" maxlength="14" required value="{{ form.get('customer_phone', '') }}" placeholder="01xxxxxxxxx" data-lookup="phone"></label>
+    <label>{{ _('الرقم القومي (14 رقم)') }}<input name="national_id" inputmode="numeric" maxlength="14" required value="{{ form.get('national_id', '') }}" data-lookup="nid"></label>
   </div>
   <div class="suggest" hidden></div>
-  <label class="check"><input type="checkbox" name="landline" value="1" {{ 'checked' if form.get('landline') }}> الرقم تليفون أرضي (ليس موبايل)</label>
+  <label class="check"><input type="checkbox" name="landline" value="1" {{ 'checked' if form.get('landline') }}> {{ _('الرقم تليفون أرضي (ليس موبايل)') }}</label>
   <div class="row">
-    <label>اسم العميل<input name="customer_name" required value="{{ form.get('customer_name', '') }}" autocomplete="off"></label>
-    <label>المحافظة
+    <label>{{ _('اسم العميل') }}<input name="customer_name" required value="{{ form.get('customer_name', '') }}" autocomplete="off"></label>
+    <label>{{ _('المحافظة') }}
       <select name="governorate" required data-remember="gov-{{ branch_id }}" data-default="{{ form.get('governorate') or last_gov }}">
-        <option value="">— اختر —</option>
-        {% for gv in governorates %}<option {{ 'selected' if gv == (form.get('governorate') or last_gov) }}>{{ gv }}</option>{% endfor %}
+        <option value="">{{ _('— اختر —') }}</option>
+        {% for gv in governorates %}<option value="{{ gv }}" {{ 'selected' if gv == (form.get('governorate') or last_gov) }}>{{ _(gv) }}</option>{% endfor %}
       </select></label>
   </div>
   </fieldset>
-  <fieldset><legend>بيانات الروشتة</legend>
+  <fieldset><legend>{{ _('بيانات الروشتة') }}</legend>
   <div class="row">
-    <label>اسم الطبيب<input name="doctor_name" required list="doctors" autocomplete="off" value="{{ form.get('doctor_name', '') }}"></label>
-    <label>تاريخ الروشتة<input name="rx_date" type="date" required max="{{ today }}" value="{{ form.get('rx_date', '') }}"></label>
+    <label>{{ _('اسم الطبيب') }}<input name="doctor_name" required list="doctors" autocomplete="off" value="{{ form.get('doctor_name', '') }}"></label>
+    <label>{{ _('تاريخ الروشتة') }}<input name="rx_date" type="date" required max="{{ today }}" value="{{ form.get('rx_date', '') }}"></label>
   </div>
   <datalist id="doctors">{% for d in doctors %}<option value="{{ d }}">{% endfor %}</datalist>
-  {% if rx_max_age != '0' %}<p class="hint">لا يُصرف على روشتة عمرها أكثر من {{ rx_max_age }} أيام من تاريخ البيع.</p>{% endif %}
+  {% if rx_max_age != '0' %}<p class="hint">{{ _('لا يُصرف على روشتة عمرها أكثر من {n} أيام من تاريخ البيع.').format(n=rx_max_age) }}</p>{% endif %}
   </fieldset>
-  <details {{ 'open' if form.get('address') or form.get('notes') }}><summary>العنوان وصورة الروشتة (اختياري)</summary>
-    <label>العنوان التفصيلي<input name="address" value="{{ form.get('address', '') }}"></label>
-    <label>صورة الروشتة<input type="file" name="rx_image" accept="image/*" capture="environment" data-compress></label>
+  <details {{ 'open' if form.get('address') or form.get('notes') }}><summary>{{ _('العنوان وصورة الروشتة (اختياري)') }}</summary>
+    <label>{{ _('العنوان التفصيلي') }}<input name="address" value="{{ form.get('address', '') }}"></label>
+    <label>{{ _('صورة الروشتة') }}<input type="file" name="rx_image" accept="image/*" capture="environment" data-compress></label>
     <input type="hidden" name="rx_data">
-    <div class="rx-preview" hidden><img alt="معاينة الروشتة"><span></span></div>
-    <label>ملاحظات<input name="notes" value="{{ form.get('notes', '') }}"></label>
+    <div class="rx-preview" hidden><img alt="{{ _('معاينة الروشتة') }}"><span></span></div>
+    <label>{{ _('ملاحظات') }}<input name="notes" value="{{ form.get('notes', '') }}"></label>
   </details>
-  <details {{ 'open' if form.get('moved_at') }}><summary>تسجيل متأخر (بيع تم على الورق)</summary>
-    <label>تاريخ ووقت البيع الفعلي<input name="moved_at" type="datetime-local" value="{{ form.get('moved_at', '') }}"></label>
-    <p class="hint">{% if g.user.role == 'seller' %}يمكنك التسجيل المتأخر حتى {{ late_hours }} ساعة فقط.{% endif %} سيظهر القيد بعلامة "متأخر" ويُحفظ وقت الإدخال الحقيقي.</p>
+  <details {{ 'open' if form.get('moved_at') }}><summary>{{ _('تسجيل متأخر (بيع تم على الورق)') }}</summary>
+    <label>{{ _('تاريخ ووقت البيع الفعلي') }}<input name="moved_at" type="datetime-local" value="{{ form.get('moved_at', '') }}"></label>
+    <p class="hint">{% if g.user.role == 'seller' %}{{ _('يمكنك التسجيل المتأخر حتى {n} ساعة فقط.').format(n=late_hours) }}{% endif %} {{ _('سيظهر القيد بعلامة "متأخر" ويُحفظ وقت الإدخال الحقيقي.') }}</p>
   </details>
-  <button class="btn primary big">حفظ البيع</button>
+  <button class="btn primary big">{{ _('حفظ البيع') }}</button>
 </form>
 
-<h2>مبيعات اليوم <small>({{ sales|length }})</small></h2>
+<h2>{{ _('مبيعات اليوم') }} <small>({{ sales|length }})</small></h2>
 <div class="table-wrap"><table class="grid compact">
-<thead><tr><th>#</th><th>الوقت</th><th>الصنف</th><th>الكمية</th><th>العميل</th><th class="hide-sm">البائع</th><th></th></tr></thead>
+<thead><tr><th>#</th><th>{{ _('الوقت') }}</th><th>{{ _('الصنف') }}</th><th>{{ _('الكمية') }}</th><th>{{ _('العميل') }}</th><th class="hide-sm">{{ _('البائع') }}</th><th></th></tr></thead>
 <tbody>
 {% for m in sales %}
 <tr class="{{ 'reversed' if m.reversed_by }}">
   <td>{{ m.id }}</td>
-  <td class="nowrap">{{ m.moved_at[11:16] }}{% if m.moved_at[:10] != m.created_at[:10] %}<br><small><bdi dir="ltr">{{ m.moved_at[:10] }}</bdi></small>{% endif %}{% if m.is_late %} <span class="tag late">متأخر</span>{% endif %}</td>
+  <td class="nowrap"><bdi dir="ltr">{{ m.moved_at[11:16] }}</bdi>{% if m.moved_at[:10] != m.created_at[:10] %}<br><small><bdi dir="ltr">{{ m.moved_at[:10] }}</bdi></small>{% endif %}{% if m.is_late %} <span class="tag late">{{ _('متأخر') }}</span>{% endif %}</td>
   <td>{{ m.trade_name }} <small>{{ m.strength }}</small></td>
   <td class="num">{{ entered(m) }}</td>
-  <td>{{ m.customer_name }}<br><small class="nowrap">{{ m.customer_phone }}</small></td>
+  <td>{{ m.customer_name }}<br><small class="nowrap"><bdi dir="ltr">{{ m.customer_phone }}</bdi></small></td>
   <td class="hide-sm">{{ m.user_name }}</td>
-  <td>{% if m.rx_image and not m.rx_deleted_at %}<a href="{{ url_for('main.rx_image', mid=m.id) }}" target="_blank" rel="noopener"><img class="thumb" src="{{ url_for('main.rx_image', mid=m.id) }}" alt="روشتة"></a>{% endif %}
-      {% if m.reversed_by %}<span class="tag rev">ملغاة</span>{% endif %}</td>
+  <td>{% if m.rx_image and not m.rx_deleted_at %}<a href="{{ url_for('main.rx_image', mid=m.id) }}" target="_blank" rel="noopener"><img class="thumb" src="{{ url_for('main.rx_image', mid=m.id) }}" alt="{{ _('روشتة') }}"></a>{% endif %}
+      {% if m.reversed_by %}<span class="tag rev">{{ _('ملغاة') }}</span>{% endif %}</td>
 </tr>
-{% else %}<tr><td colspan="7" class="empty">لا توجد مبيعات اليوم بعد</td></tr>{% endfor %}
+{% else %}<tr><td colspan="7" class="empty">{{ _('لا توجد مبيعات اليوم بعد') }}</td></tr>{% endfor %}
 </tbody></table></div>
 {% endblock %}

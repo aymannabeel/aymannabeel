@@ -1,11 +1,11 @@
 {% extends 'base.html' %}
-{% block title %}جرد {{ st.id }}{% endblock %}
+{% block title %}{{ _('جرد {id}').format(id=st.id) }}{% endblock %}
 {% block content %}
-<div class="head-row"><h1>جرد رقم {{ st.id }} <small>{{ st.bname }} · <bdi dir="ltr">{{ st.taken_at[:16] }}</bdi> · {{ st.full_name }}</small></h1>
-<a class="btn small" href="{{ url_for('main.export', kind='stocktake', stocktake_id=st.id, branch=st.branch_id if g.user.role == 'admin' else None) }}">تصدير Excel</a></div>
+<div class="head-row"><h1>{{ _('جرد رقم {id}').format(id=st.id) }} <small>{{ st.bname }} · <bdi dir="ltr">{{ st.taken_at[:16] }}</bdi> · {{ st.full_name }}</small></h1>
+<a class="btn small" href="{{ url_for('main.export', kind='stocktake', stocktake_id=st.id, branch=st.branch_id if g.user.role == 'admin' else None) }}">{{ _('تصدير Excel') }}</a></div>
 {% if st.notes %}<p>{{ st.notes }}</p>{% endif %}
 <div class="table-wrap cards-sm"><table class="grid">
-<thead><tr><th>الصنف</th><th class="num">رصيد النظام</th><th class="num">المعدود</th><th class="num">الفرق</th><th>السبب</th></tr></thead>
-<tbody>{% for l in lines %}<tr class="{{ 'low' if l.diff < 0 else 'has-diff' if l.diff > 0 }}"><td class="c-name"><b>{{ l.trade_name }}</b> <small>{{ l.code }}</small></td><td class="num" data-label="رصيد النظام">{{ dfmt(l, l.system_qty) }}</td><td class="num" data-label="المعدود">{{ dfmt(l, l.counted_qty) }}</td><td class="num" data-label="الفرق"><span class="dq {{ diff_kind(l.diff) }}">{{ ddiff(l, l.diff) }}</span></td><td data-label="السبب">{{ l.reason }}</td></tr>{% endfor %}</tbody>
+<thead><tr><th>{{ _('الصنف') }}</th><th class="num">{{ _('رصيد النظام') }}</th><th class="num">{{ _('المعدود') }}</th><th class="num">{{ _('الفرق') }}</th><th>{{ _('السبب') }}</th></tr></thead>
+<tbody>{% for l in lines %}<tr class="{{ 'low' if l.diff < 0 else 'has-diff' if l.diff > 0 }}"><td class="c-name"><b>{{ l.trade_name }}</b> <small>{{ l.code }}</small></td><td class="num" data-label="{{ _('رصيد النظام') }}">{{ dfmt(l, l.system_qty) }}</td><td class="num" data-label="{{ _('المعدود') }}">{{ dfmt(l, l.counted_qty) }}</td><td class="num" data-label="{{ _('الفرق') }}"><span class="dq {{ diff_kind(l.diff) }}">{{ ddiff(l, l.diff) }}</span></td><td data-label="{{ _('السبب') }}">{{ l.reason }}</td></tr>{% endfor %}</tbody>
 </table></div>
 {% endblock %}

@@ -1,40 +1,40 @@
 {% extends 'base.html' %}{% from '_macros.html' import movements_table with context %}
-{% block title %}التقارير{% endblock %}
+{% block title %}{{ _('التقارير') }}{% endblock %}
 {% block content %}
-<h1>التقارير</h1>
+<h1>{{ _('التقارير') }}</h1>
 <form method="get" class="card filters" id="report-filters">
-  {% if g.user.role == 'admin' %}<label>الفرع<select name="branch"><option value="all">كل الفروع</option>{% for b in branches %}<option value="{{ b.id }}" {{ 'selected' if b.id == f.branch_id }}>{{ b.name }}</option>{% endfor %}</select></label>{% endif %}
-  <label>من<input type="date" name="from" value="{{ f.date_from or '' }}"></label>
-  <label>إلى<input type="date" name="to" value="{{ f.date_to or '' }}"></label>
-  <label>الصنف<select name="drug_id"><option value="">الكل</option>{% for d in drugs %}<option value="{{ d.id }}" {{ 'selected' if d.id == f.drug_id }}>{{ d.trade_name }} ({{ d.code }})</option>{% endfor %}</select></label>
-  <label>نوع الحركة<select name="type"><option value="">الكل</option>{% for k, v in TYPE_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if k == f.mtype }}>{{ v }}</option>{% endfor %}</select></label>
-  <label>بحث عميل (اسم / تليفون / رقم قومي)<input name="q" value="{{ f.q or '' }}"></label>
-  <label>المورد<select name="supplier_id"><option value="">الكل</option>{% for sp in suppliers %}<option value="{{ sp.id }}" {{ 'selected' if sp.id == f.supplier_id }}>{{ sp.name }}{{ '' if sp.active else ' (موقوف)' }}</option>{% endfor %}</select></label>
-  <label>رقم فاتورة الشراء<input name="invoice" value="{{ f.invoice or '' }}"></label>
-  <label class="check"><input type="checkbox" name="rev" value="1" {{ 'checked' if f.show_reversed }}> إظهار القيود الملغاة</label>
-  <button class="btn primary">عرض</button>
+  {% if g.user.role == 'admin' %}<label>{{ _('الفرع') }}<select name="branch"><option value="all">{{ _('كل الفروع') }}</option>{% for b in branches %}<option value="{{ b.id }}" {{ 'selected' if b.id == f.branch_id }}>{{ b.name }}</option>{% endfor %}</select></label>{% endif %}
+  <label>{{ _('من') }}<input type="date" name="from" value="{{ f.date_from or '' }}"></label>
+  <label>{{ _('إلى') }}<input type="date" name="to" value="{{ f.date_to or '' }}"></label>
+  <label>{{ _('الصنف') }}<select name="drug_id"><option value="">{{ _('الكل') }}</option>{% for d in drugs %}<option value="{{ d.id }}" {{ 'selected' if d.id == f.drug_id }}>{{ d.trade_name }} ({{ d.code }})</option>{% endfor %}</select></label>
+  <label>{{ _('نوع الحركة') }}<select name="type"><option value="">{{ _('الكل') }}</option>{% for k, v in TYPE_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if k == f.mtype }}>{{ _(v) }}</option>{% endfor %}</select></label>
+  <label>{{ _('بحث عميل (اسم / تليفون / رقم قومي)') }}<input name="q" value="{{ f.q or '' }}"></label>
+  <label>{{ _('المورد') }}<select name="supplier_id"><option value="">{{ _('الكل') }}</option>{% for sp in suppliers %}<option value="{{ sp.id }}" {{ 'selected' if sp.id == f.supplier_id }}>{{ sp.name if sp.active else _('{name} (موقوف)').format(name=sp.name) }}</option>{% endfor %}</select></label>
+  <label>{{ _('رقم فاتورة الشراء') }}<input name="invoice" value="{{ f.invoice or '' }}"></label>
+  <label class="check"><input type="checkbox" name="rev" value="1" {{ 'checked' if f.show_reversed }}> {{ _('إظهار القيود الملغاة') }}</label>
+  <button class="btn primary">{{ _('عرض') }}</button>
 </form>
 {% set qs = request.args.to_dict() %}
 {% set per_branch = branches|selectattr('active')|list %}
 <div class="exports">
-  <div class="export-group"><b>سجل المبيعات (Excel)</b>
-    {% if f.branch_id is none %}<span class="hint">نسخة التفتيش: ملف لكل فرع —</span>
-      {% for b in per_branch %}<a class="btn primary" href="{{ url_for('main.export', kind='sales', **dict(qs, branch=b.id, variant='inspection')) }}">نسخة التفتيش — {{ b.name }}</a>{% endfor %}
-    {% else %}<a class="btn primary" href="{{ url_for('main.export', kind='sales', **dict(qs, variant='inspection')) }}">نسخة التفتيش</a>{% endif %}
-    <a class="btn" href="{{ url_for('main.export', kind='sales', **dict(qs, variant='detailed')) }}">نسخة تفصيلية</a>
+  <div class="export-group"><b>{{ _('سجل المبيعات (Excel)') }}</b>
+    {% if f.branch_id is none %}<span class="hint">{{ _('نسخة التفتيش: ملف لكل فرع —') }}</span>
+      {% for b in per_branch %}<a class="btn primary" href="{{ url_for('main.export', kind='sales', **dict(qs, branch=b.id, variant='inspection')) }}">{{ _('نسخة التفتيش — {branch}').format(branch=b.name) }}</a>{% endfor %}
+    {% else %}<a class="btn primary" href="{{ url_for('main.export', kind='sales', **dict(qs, variant='inspection')) }}">{{ _('نسخة التفتيش') }}</a>{% endif %}
+    <a class="btn" href="{{ url_for('main.export', kind='sales', **dict(qs, variant='detailed')) }}">{{ _('نسخة تفصيلية') }}</a>
   </div>
-  <div class="export-group"><b>سجل الوارد (Excel)</b>
+  <div class="export-group"><b>{{ _('سجل الوارد (Excel)') }}</b>
     {% if f.branch_id is none %}{% for b in per_branch %}<a class="btn" href="{{ url_for('main.export', kind='receipts', **dict(qs, branch=b.id)) }}">{{ b.name }}</a>{% endfor %}
-    {% else %}<a class="btn" href="{{ url_for('main.export', kind='receipts', **qs) }}">سجل الوارد</a>{% endif %}
+    {% else %}<a class="btn" href="{{ url_for('main.export', kind='receipts', **qs) }}">{{ _('سجل الوارد') }}</a>{% endif %}
   </div>
-  <div class="export-group"><b>تقارير أخرى</b>
-  <a class="btn" href="{{ url_for('main.export', kind='register', **qs) }}">دفتر الأصناف (Excel)</a>
-  <a class="btn" href="{{ url_for('main.export', kind='stock', **qs) }}">ملخص الأرصدة (Excel)</a>
-  <a class="btn" href="{{ url_for('main.export', kind='stocktake', **qs) }}">تقرير الجرد (Excel)</a>
-  <a class="btn" href="{{ url_for('main.cash_report', branch=qs.get('branch')) }}">تقرير الخزينة</a>
+  <div class="export-group"><b>{{ _('تقارير أخرى') }}</b>
+  <a class="btn" href="{{ url_for('main.export', kind='register', **qs) }}">{{ _('دفتر الأصناف (Excel)') }}</a>
+  <a class="btn" href="{{ url_for('main.export', kind='stock', **qs) }}">{{ _('ملخص الأرصدة (Excel)') }}</a>
+  <a class="btn" href="{{ url_for('main.export', kind='stocktake', **qs) }}">{{ _('تقرير الجرد (Excel)') }}</a>
+  <a class="btn" href="{{ url_for('main.cash_report', branch=qs.get('branch')) }}">{{ _('تقرير الخزينة') }}</a>
   </div>
 </div>
-<p class="hint">{{ 'القيود الملغاة وقيود العكس مضمّنة ومعلّمة بسبب الإلغاء.' if f.show_reversed else 'القيود الملغاة لا تظهر (ولا قيود العكس الخاصة بها)، فالأرقام تمثل صافي الحركة الفعلية. كارت الصنف ودفتر الأصناف يعرضان كل شيء دائمًا.' }}</p>
-<p class="hint">يعرض آخر 500 حركة مطابقة. ملف Excel يشمل كل الحركات في الفترة.</p>
+<p class="hint">{{ _('القيود الملغاة وقيود العكس مضمّنة ومعلّمة بسبب الإلغاء.') if f.show_reversed else _('القيود الملغاة لا تظهر (ولا قيود العكس الخاصة بها)، فالأرقام تمثل صافي الحركة الفعلية. كارت الصنف ودفتر الأصناف يعرضان كل شيء دائمًا.') }}</p>
+<p class="hint">{{ _('يعرض آخر 500 حركة مطابقة. ملف Excel يشمل كل الحركات في الفترة.') }}</p>
 {{ movements_table(rows, request.full_path, show_branch=(f.branch_id is none), show_rx=True) }}
 {% endblock %}

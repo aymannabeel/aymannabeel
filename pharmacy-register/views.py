@@ -20,10 +20,12 @@ import barcodes
 import cash
 import db
 import exports
+import i18n
 import ledger
 import storage
 from app import (LOCK_WINDOW_MIN, client_ip, create_user, get_db, ip_locked, login_required, scope_branch,
                  user_lock_minutes)
+from i18n import N_, _
 from ledger import GOVERNORATES, TYPE_LABELS, LedgerError
 
 bp = Blueprint("main", __name__)
@@ -39,10 +41,25 @@ def branches(active_only=True):
 
 
 def branch_name(branch_id):
+    """Stored/exported form (always Arabic for 'all'): audit details and Excel files. Screens use branch_label."""
     if branch_id is None:
         return "كل الفروع"
     row = get_db().execute("SELECT name FROM branches WHERE id=?", (branch_id,)).fetchone()
     return row["name"] if row else "?"
+
+
+def branch_label(branch_id):
+    """branch_name for display, in the UI language."""
+    return _("كل الفروع") if branch_id is None else branch_name(branch_id)
+
+
+def safe_next(url, default):
+    """Same-site relative path only (as the login redirect: '/x' but not '//host'); also refuses '/\\host',
+    which browsers treat like '//host', and control characters."""
+    url = url or ""
+    ok = (url.startswith("/") and not url.startswith("//") and "\\" not in url
+          and not any(ord(c) < 32 or ord(c) == 127 for c in url))
+    return url if ok else default
 
 
 def drug_list(branch_id):
@@ -51,7 +68,7 @@ def drug_list(branch_id):
     codes = barcodes.codes_by_drug(get_db(), branch_id)
     empty = {"intl": [], "bconnect": []}
     return [dict(id=d["id"], code=d["code"], name=d["trade_name"], ingredient=d["ingredient"],
-                 strength=d["strength"], main=d["main_unit"], sub=d["sub_unit"], spm=d["sub_per_main"],
+                 strength=d["strength"], main=i18n.unit(d["main_unit"]), sub=i18n.unit(d["sub_unit"]), spm=d["sub_per_main"],
                  tabs=d["tabs_per_sub"], min=d["min_stock"], balance=bal.get((branch_id, d["id"]), 0),
                  bi=codes.get(d["id"], empty)["intl"], bb=codes.get(d["id"], empty)["bconnect"])
             for d in get_db().execute("SELECT * FROM drugs WHERE active=1 ORDER BY trade_name")]
@@ -74,12 +91,32 @@ def add_month(d):
 
 
 def audit(action, details=""):
+    """details must be built in Arabic (records never depend on the UI language): use i18n.arabic() around any
+    helper that formats for display (cash.diff_text, ledger.fmt_qty …) before calling this."""
     db.audit(get_db(), g.user, action, details, client_ip())
+
+
+def note_text(m):
+    """A movement's notes for display. App-generated notes are stored in Arabic (records never depend on the UI
+    language); in English their known prefixes are shown translated: «إلى X.» / «من X.» (transfers, ledger.transfer)
+    and «جرد #N: » (stocktake adjustments). Anything else is shown as stored."""
+    n = m["notes"] or ""
+    if i18n.lang() != "en":
+        return n
+    ob = m["other_branch"]
+    for typ, prefix, msg in (("transfer_out", f"إلى {ob}.", N_("إلى {branch}.")),
+                             ("transfer_in", f"من {ob}.", N_("من {branch}."))):
+        if m["type"] == typ and ob and n.startswith(prefix):
+            return _(msg).format(branch=ob) + n[len(prefix):]
+    prefix = f"جرد #{m['stocktake_id']}: "
+    if m["type"] == "adjustment" and m["stocktake_id"] and n.startswith(prefix):
+        return _("جرد #{id}: {reason}").format(id=m["stocktake_id"], reason=n[len(prefix):])
+    return n
 
 
 @bp.app_context_processor
 def banners():
-    out = {"TYPE_LABELS": TYPE_LABELS, "banners": [], "dfmt": ledger.dfmt, "mfmt": ledger.mfmt,
+    out = {"TYPE_LABELS": TYPE_LABELS, "banners": [], "dfmt": ledger.dfmt, "mfmt": ledger.mfmt, "note_text": note_text,
            "entered": ledger.entered_text, "fmt_qty": ledger.fmt_qty,
            "ddiff": ledger.ddiff, "diff_kind": ledger.diff_kind,
            "stopped_codes": lambda branch_id: barcodes.stopped_codes(get_db(), branch_id),
@@ -88,7 +125,7 @@ def banners():
     if not u:
         return out
     out["pharmacy_name"] = db.get_setting(get_db(), "pharmacy_name")
-    out["user_branch"] = branch_name(u["branch_id"])
+    out["user_branch"] = branch_label(u["branch_id"])
     if u["role"] == "seller":
         return out
     con, today = get_db(), db.now().date()
@@ -111,10 +148,13 @@ def banners():
 @bp.app_errorhandler(404)
 @bp.app_errorhandler(413)
 def error(e):
-    msgs = {403: "غير مسموح لك بهذه العملية", 404: "الصفحة أو العنصر غير موجود",
-            413: "الملف المرفوع كبير جدًا"}
+    msgs = {403: _("غير مسموح لك بهذه العملية"), 404: _("الصفحة أو العنصر غير موجود"),
+            413: _("الملف المرفوع كبير جدًا")}
     desc = str(e.description or "")
-    msg = desc if any("\u0600" <= c <= "\u06ff" for c in desc) else msgs.get(e.code, "طلب غير صالح")
+    # Our own abort(code, message) (already in the UI language) vs werkzeug's default English description.
+    defaults = {c.__dict__.get("description") for c in type(e).__mro__}
+    own = bool(desc) and desc not in defaults
+    msg = desc if own else msgs.get(e.code, _("طلب غير صالح"))
     return render_template("error.html", code=e.code, msg=msg), e.code
 
 
@@ -127,14 +167,14 @@ def login():
         username = (request.form.get("username") or "").strip()
         if user_lock_minutes(con, username) or ip_locked(con, ip):
             db.audit(con, None, "login_locked", username, ip)
-            error = f"تم إيقاف الدخول مؤقتًا بسبب محاولات خاطئة متكررة. حاول بعد {LOCK_WINDOW_MIN} دقيقة."
+            error = _("تم إيقاف الدخول مؤقتًا بسبب محاولات خاطئة متكررة. حاول بعد {n} دقيقة.").format(n=LOCK_WINDOW_MIN)
         else:
             u = con.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
             ok = bool(u) and check_password_hash(u["password_hash"], request.form.get("password") or "")
             if ok and not u["active"]:
                 # Only revealed with the correct password, so it cannot be used to probe usernames.
                 db.audit(con, None, "login_inactive", username, ip)
-                return render_template("login.html", error="الحساب موقوف، راجع المدير"), 403
+                return render_template("login.html", error=_("الحساب موقوف، راجع المدير")), 403
             if ok:
                 con.execute("DELETE FROM login_failures WHERE username=? COLLATE NOCASE", (username,))
                 session.clear()
@@ -147,12 +187,21 @@ def login():
                         db.audit(con, u, "auto_backup", os.path.basename(path), ip)
                 except Exception as exc:  # never block login on backup trouble
                     db.audit(con, u, "auto_backup_failed", str(exc), ip)
-                nxt = request.args.get("next", "")
-                return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("main.home"))
+                return redirect(safe_next(request.args.get("next"), url_for("main.home")))
             con.execute("INSERT INTO login_failures(username, ip, at) VALUES(?,?,?)", (username, ip, db.now_s()))
             db.audit(con, None, "login_failed", username, ip)
-            error = "اسم المستخدم أو كلمة المرور غير صحيحة"
+            error = _("اسم المستخدم أو كلمة المرور غير صحيحة")
     return render_template("login.html", error=error), (401 if error else 200)
+
+
+@bp.route("/lang/<code>")
+def set_lang(code):
+    """Switch the UI language (cookie). Works logged out; only a same-site relative 'next' is followed."""
+    code = code if code in i18n.LANGS else "ar"
+    resp = redirect(safe_next(request.args.get("next"), url_for("main.home")))
+    resp.set_cookie(i18n.COOKIE, code, max_age=i18n.COOKIE_MAX_AGE, samesite="Lax", httponly=True,
+                    secure=current_app.config["SESSION_COOKIE_SECURE"])
+    return resp
 
 
 @bp.route("/logout", methods=["POST"])
@@ -185,8 +234,8 @@ def sale():
                                    request.form.get("nonce"), rx_image=fname)
             m = ledger.get_movement(con, mid)
             d = con.execute("SELECT * FROM drugs WHERE id=?", (m["drug_id"],)).fetchone()
-            flash(f"تم تسجيل البيع رقم {mid}: {ledger.entered_text(m)} {d['trade_name']}. "
-                  f"الرصيد الجديد: {ledger.dfmt(d, bal)}", "ok")
+            flash(_("تم تسجيل البيع رقم {id}: {qty} {drug}. الرصيد الجديد: {balance}").format(
+                id=mid, qty=ledger.entered_text(m), drug=d["trade_name"], balance=ledger.dfmt(d, bal)), "ok")
             return redirect(url_for("main.sale", branch=branch_id if g.user["role"] == "admin" else None))
         except BaseException as exc:
             if fname:
@@ -203,7 +252,7 @@ def sale():
            GROUP BY doctor_name ORDER BY MAX(id) DESC LIMIT 300""", (branch_id,))]
     return render_template("sale.html", drugs=drug_list(branch_id), branch_id=branch_id, doctors=doctors,
                            rx_max_age=db.get_setting(con, "rx_max_age_days"), today=db.now().date().isoformat(),
-                           branch_name=branch_name(branch_id), branches=branches(), sales=sales, form=form,
+                           branch_name=branch_label(branch_id), branches=branches(), sales=sales, form=form,
                            error=error, governorates=GOVERNORATES,
                            last_gov=last_gov["governorate"] if last_gov else "",
                            late_hours=db.get_setting(con, "late_window_hours")), (400 if error else 200)
@@ -227,11 +276,11 @@ def api_barcode():
     branch_id = scope_branch(request.args.get("branch"), allow_all=True)
     hit = barcodes.resolve(get_db(), request.args.get("code", ""), branch_id)
     if not hit:
-        return jsonify(found=False, msg="الباركود غير مسجل لأي صنف",
+        return jsonify(found=False, msg=_("الباركود غير مسجل لأي صنف"),
                        intl_only=branch_id is None)
     d = hit["drug"]
     if not d["active"]:
-        return jsonify(found=False, stopped=True, msg=f"الصنف «{d['trade_name']}» موقوف (غير مفعّل)")
+        return jsonify(found=False, stopped=True, msg=_("الصنف «{name}» موقوف (غير مفعّل)").format(name=d["trade_name"]))
     return jsonify(found=True, drug_id=d["id"], name=d["trade_name"], kind=hit["kind"],
                    expiry=hit["scan"]["expiry"], batch=hit["scan"]["batch"])
 
@@ -330,31 +379,35 @@ def ops():
         try:
             if op == "transfer":
                 to = int(ledger.digits(form.get("to_branch")) or 0)
-                mid, _ = ledger.transfer(con, g.user, branch_id, to, int(form.get("drug_id") or 0),
+                mid, _in = ledger.transfer(con, g.user, branch_id, to, int(form.get("drug_id") or 0),
                                          form.get("qty"), form.get("qty_sub"), notes=form.get("notes", ""),
                                          nonce=form.get("nonce"))
             else:
-                mid, _ = ledger.post(con, g.user, branch_id, op, form, form.get("nonce"))
+                mid, _bal = ledger.post(con, g.user, branch_id, op, form, form.get("nonce"))
             m = ledger.get_movement(con, mid)
             d = con.execute("SELECT * FROM drugs WHERE id=?", (m["drug_id"],)).fetchone()
             bal = ledger.balance(con, branch_id, d["id"])
-            where = f" إلى {branch_name(to)}" if op == "transfer" else ""
-            flash(f"تم تسجيل {TYPE_LABELS['transfer_out' if op == 'transfer' else op]} رقم {mid}{where}: "
-                  f"{ledger.entered_text(m)} {d['trade_name']}. الرصيد الجديد: {ledger.dfmt(d, bal)}", "ok")
+            args = dict(type=_(TYPE_LABELS["transfer_out" if op == "transfer" else op]), id=mid,
+                        qty=ledger.entered_text(m), drug=d["trade_name"], balance=ledger.dfmt(d, bal))
+            if op == "transfer":
+                flash(_("تم تسجيل {type} رقم {id} إلى {branch}: {qty} {drug}. الرصيد الجديد: {balance}").format(
+                    branch=branch_label(to), **args), "ok")
+            else:
+                flash(_("تم تسجيل {type} رقم {id}: {qty} {drug}. الرصيد الجديد: {balance}").format(**args), "ok")
             if op == "transfer":
                 note = sticker_reminder(con, d, branch_id, to)
                 if note:
                     flash(note, "warn")
             return redirect(url_for("main.ops", op=op, branch=branch_id if g.user["role"] == "admin" else None))
         except (LedgerError, ValueError) as exc:
-            error = str(exc) if isinstance(exc, LedgerError) else "بيانات غير صحيحة"
+            error = str(exc) if isinstance(exc, LedgerError) else _("بيانات غير صحيحة")
     suppliers = con.execute("SELECT id, name FROM suppliers WHERE active=1 ORDER BY name").fetchall()
     last_sup = con.execute("SELECT supplier_id FROM movements WHERE branch_id=? AND type='receipt' "
                            "ORDER BY id DESC LIMIT 1", (branch_id,)).fetchone()
     recent = ledger.query_movements(con, branch_id, limit=15,
                                     mtype={"transfer": "transfer_out"}.get(op, op))[::-1]
     return render_template("ops.html", op=op, ops=[o for o in OPS if g.user["role"] in OPS[o]],
-                           drugs=drug_list(branch_id), branch_id=branch_id, branch_name=branch_name(branch_id),
+                           drugs=drug_list(branch_id), branch_id=branch_id, branch_name=branch_label(branch_id),
                            branches=branches(), form=form, error=error, recent=recent, suppliers=suppliers,
                            last_supplier=str(last_sup[0]) if last_sup else "",
                            late_hours=db.get_setting(con, "late_window_hours")), (400 if error else 200)
@@ -366,10 +419,12 @@ def sticker_reminder(con, drug, src, dst):
     a, b = c.get(src, []), c.get(dst, [])
     if not a or set(a) == set(b):
         return None
-    tail = (f"كوده في {branch_name(dst)}: {barcodes.joined(b)}." if b else
-            f"ولا يوجد كود بي كونيكت لهذا الصنف في {branch_name(dst)} بعد — يسجله المدير من شاشة الأصناف.")
-    return (f"تنبيه: ملصق بي كونيكت على العلب ({barcodes.joined(a)}) خاص بـ{branch_name(src)}؛ "
-            f"يجب استبداله عند الاستلام في {branch_name(dst)}. " + tail)
+    args = dict(codes=barcodes.joined(a), src=branch_label(src), dst=branch_label(dst), dst_codes=barcodes.joined(b))
+    if b:
+        return _("تنبيه: ملصق بي كونيكت على العلب ({codes}) خاص بـ{src}؛ يجب استبداله عند الاستلام في {dst}. "
+                 "كوده في {dst}: {dst_codes}.").format(**args)
+    return _("تنبيه: ملصق بي كونيكت على العلب ({codes}) خاص بـ{src}؛ يجب استبداله عند الاستلام في {dst}. "
+             "ولا يوجد كود بي كونيكت لهذا الصنف في {dst} بعد — يسجله المدير من شاشة الأصناف.").format(**args)
 
 
 # ---------- stock ----------
@@ -403,7 +458,7 @@ def item_card(drug_id):
     current = ledger.balance(con, branch_id, drug_id)
     return render_template("item_card.html", drug=drug, codes=codes, opening=opening, rows=rows, closing=closing,
                            current=current,
-                           branch_id=branch_id, branch_name=branch_name(branch_id), branches=branches(),
+                           branch_id=branch_id, branch_name=branch_label(branch_id), branches=branches(),
                            date_from=f, date_to=t)
 
 
@@ -414,7 +469,7 @@ def reverse(mid):
     allowed = None if g.user["role"] == "admin" else g.user["branch_id"]
     try:
         ledger.reverse(con, g.user, mid, request.form.get("reason"), allowed)
-        flash(f"تم عكس الحركة رقم {mid}", "ok")
+        flash(_("تم عكس الحركة رقم {id}").format(id=mid), "ok")
     except LedgerError as exc:
         flash(str(exc), "error")
     back = request.form.get("back", "")
@@ -436,12 +491,12 @@ def stocktake():
         try:
             st = ledger.stocktake(con, g.user, branch_id, lines, request.form.get("notes", ""),
                                   request.form.get("nonce"))
-            flash(f"تم حفظ الجرد رقم {st} وترحيل التسويات", "ok")
+            flash(_("تم حفظ الجرد رقم {id} وترحيل التسويات").format(id=st), "ok")
             return redirect(url_for("main.stocktake_view", st_id=st))
         except LedgerError as exc:
             error = str(exc)
     return render_template("stocktake.html", drugs=drug_list(branch_id), branch_id=branch_id,
-                           branch_name=branch_name(branch_id), branches=branches(), error=error,
+                           branch_name=branch_label(branch_id), branches=branches(), error=error,
                            form=request.form if error else {}), (400 if error else 200)
 
 
@@ -508,7 +563,7 @@ def export(kind):
     period = (f["date_from"] or "البداية", f["date_to"] or db.now().date().isoformat())
     if kind in ("sales", "receipts") and f["branch_id"] is None and (
             kind == "receipts" or request.args.get("variant", "inspection") != "detailed"):
-        flash("هذا السجل يُصدَّر لفرع واحد في كل ملف. اختر الفرع (أو استخدم زر الفرع المطلوب).", "error")
+        flash(_("هذا السجل يُصدَّر لفرع واحد في كل ملف. اختر الفرع (أو استخدم زر الفرع المطلوب)."), "error")
         return redirect(url_for("main.reports", **request.args))
     if kind == "sales":
         variant = "detailed" if request.args.get("variant") == "detailed" else "inspection"
@@ -528,7 +583,7 @@ def export(kind):
         ascii_name = f"receipts-log-branch{f['branch_id']}_{period[0] if f['date_from'] else 'start'}_{period[1]}.xlsx"
     elif kind == "register":
         if f["branch_id"] is None:
-            flash("اختر فرعًا لتصدير دفتر الأصناف", "error")
+            flash(_("اختر فرعًا لتصدير دفتر الأصناف"), "error")
             return redirect(url_for("main.reports", **request.args))
         data = exports.drug_register(con, g.user, f["branch_id"], bname, f["date_from"], f["date_to"], f["drug_id"])
         name = f"drug-register-{stamp}.xlsx"
@@ -577,10 +632,12 @@ def cash_screen():
         try:
             cid = cash.record(con, g.user, branch_id, request.form, request.form.get("nonce"))
             row = cash.get(con, cid)
-            audit("cash_count", f"#{cid} فرع={branch_name(branch_id)} {cash.SHIFTS[row['shift']]} "
-                                f"معدود={cash.egp(row['counted'])} بي_كونيكت={cash.egp(row['bconnect'])} "
-                                f"{cash.diff_text(row['diff'], row['result'])}")
-            flash(f"تم حفظ عدّ الخزينة رقم {cid}: {cash.diff_text(row['diff'], row['result'])}",
+            with i18n.arabic():  # the audit record never depends on the UI language
+                details = (f"#{cid} فرع={branch_name(branch_id)} {cash.SHIFTS[row['shift']]} "
+                           f"معدود={cash.egp(row['counted'])} بي_كونيكت={cash.egp(row['bconnect'])} "
+                           f"{cash.diff_text(row['diff'], row['result'])}")
+            audit("cash_count", details)
+            flash(_("تم حفظ عدّ الخزينة رقم {id}: {result}").format(id=cid, result=cash.diff_text(row["diff"], row["result"])),
                   "ok" if row["result"] == "match" else "warn")
             return redirect(url_for("main.cash_screen", done=cid,
                                     branch=branch_id if g.user["role"] == "admin" else None))
@@ -595,7 +652,7 @@ def cash_screen():
     can_void = can_void_cash(con, g.user)
     seller = g.user["role"] == "seller" and not can_void  # a seller trusted to void sees the branch list
     rows = cash.recent(con, branch_id, user=g.user if seller else None, limit=10 if not seller else 50)
-    return render_template("cash.html", branch_id=branch_id, branch_name=branch_name(branch_id), branches=branches(),
+    return render_template("cash.html", branch_id=branch_id, branch_name=branch_label(branch_id), branches=branches(),
                            form=form, error=error, done=done, rows=rows, seller=seller, cash=cash, can_void=can_void,
                            users=_cash_users(con, branch_id), tol=cash.tolerance(con)), (400 if error else 200)
 
@@ -628,12 +685,12 @@ def cash_void(cid):
     allowed = None if g.user["role"] == "admin" else g.user["branch_id"]
     target = cash.get(con, cid)
     if target and g.user["role"] != "admin" and target["created_by"] == g.user["id"]:
-        flash("لا يمكنك إلغاء عدّ سجّلته بنفسك. اطلب من المدير أو من زميل له صلاحية الإلغاء.", "error")
+        flash(_("لا يمكنك إلغاء عدّ سجّلته بنفسك. اطلب من المدير أو من زميل له صلاحية الإلغاء."), "error")
         return redirect(url_for("main.cash_screen"))
     try:
         row = cash.void(con, g.user, cid, request.form.get("reason"), allowed)
         audit("cash_void", f"#{cid} فرع={branch_name(row['branch_id'])} سبب={request.form.get('reason', '').strip()}")
-        flash(f"تم إلغاء عدّ الخزينة رقم {cid}. سجّل العدّ الصحيح الآن.", "ok")
+        flash(_("تم إلغاء عدّ الخزينة رقم {id}. سجّل العدّ الصحيح الآن.").format(id=cid), "ok")
     except PermissionError:
         abort(403)
     except LedgerError as exc:
@@ -660,7 +717,7 @@ def cash_report():
     users_sql = "SELECT id, full_name FROM users" + (" WHERE branch_id=?" if f["branch_id"] is not None else "")
     users = con.execute(users_sql + " ORDER BY full_name", (f["branch_id"],) if f["branch_id"] is not None else ()).fetchall()
     return render_template("cash_report.html", rows=rows, t=cash.totals(rows), f=f, users=users,
-                           branches=branches(False), cash=cash, bname=branch_name(f["branch_id"]))
+                           branches=branches(False), cash=cash, bname=branch_label(f["branch_id"]))
 
 
 @bp.route("/cash/report/export")
@@ -685,7 +742,7 @@ def hosting_renewed():
     new = add_month(db.now().date()).isoformat()
     db.set_setting(con, "hosting_expiry_date", new)
     audit("hosting_renewed", f"تاريخ الانتهاء الجديد {new}")
-    flash(f"تم. موعد التجديد القادم: \u2066{new}\u2069", "ok")
+    flash(_("تم. موعد التجديد القادم: {date}").format(date=f"\u2066{new}\u2069"), "ok")
     return redirect(request.referrer if (request.referrer or "").startswith(request.host_url) else url_for("main.home"))
 
 
@@ -760,7 +817,10 @@ def _drugs_page(con, draft=None, dups=None):
                       edit_locked=bool(edit) and exports.has_history(con, edit["id"]), edit_codes=edit_codes,
                       codes=barcodes.codes_by_drug(con, branch_id=own, all_branches=admin),
                       code_branches=branches(False) if admin else [b for b in branches(False) if b["id"] == own],
-                      draft=draft, dups=dups, recent=recent)
+                      draft=draft, dups=dups, recent=recent,
+                      # new-drug form: the stored default units are Arabic; in English leave the boxes empty
+                      # (the server fills the same Arabic defaults) and show the translated word as a placeholder
+                      new_units=("علبة", "شريط") if i18n.lang() == "ar" else ("", ""))
 
 
 def _next_drug_code(con):
@@ -780,7 +840,7 @@ def admin_drugs():
         fm = request.form
         keys = ("code", "trade_name", "ingredient", "strength", "main_unit", "sub_unit", "schedule")
         v = {k: fm.get(k, "").strip() for k in keys}
-        v["main_unit"], v["sub_unit"] = v["main_unit"] or "علبة", v["sub_unit"] or "شريط"
+        v["main_unit"], v["sub_unit"] = v["main_unit"] or "علبة", v["sub_unit"] or "شريط"  # stored: Arabic
         if fm.get("id"):
             old = con.execute("SELECT * FROM drugs WHERE id=?", (fm.get("id", type=int),)).fetchone() or abort(404)
             if not _can_edit_drug(con, old["id"]):
@@ -790,15 +850,16 @@ def admin_drugs():
             v["sub_per_main"] = ledger.parse_qty(fm.get("sub_per_main") or "1")
             v["tabs_per_sub"] = ledger.parse_qty(fm.get("tabs_per_sub") or "1")
             if not v["trade_name"]:
-                raise LedgerError("الاسم التجاري مطلوب")
+                raise LedgerError(_("الاسم التجاري مطلوب"))
             if not v["code"]:  # blank number: keep the old one on edit, otherwise take the next free number
                 v["code"] = old["code"] if fm.get("id") else _next_drug_code(con)
             cols = list(v)
             if fm.get("id"):
                 if old["sub_per_main"] != v["sub_per_main"] and exports.has_history(con, old["id"]):
-                    raise LedgerError(
-                        f"لا يمكن تغيير عدد {old['sub_unit']} في {old['main_unit']} ({old['sub_per_main']}) "
-                        "لأن الصنف له حركات مسجلة. أوقف هذا الصنف وأنشئ صنفًا جديدًا بكود جديد بالعبوة الصحيحة.")
+                    raise LedgerError(_(
+                        "لا يمكن تغيير عدد {sub} في {main} ({n}) لأن الصنف له حركات مسجلة. "
+                        "أوقف هذا الصنف وأنشئ صنفًا جديدًا بكود جديد بالعبوة الصحيحة.").format(
+                        sub=i18n.unit(old["sub_unit"], 2), main=i18n.unit(old["main_unit"]), n=old["sub_per_main"]))
                 # Only the admin (de)activates; a pharmacist's typo fix keeps the current state.
                 v["active"] = (1 if fm.get("active") else 0) if _is_admin() else old["active"]
                 con.execute(f"UPDATE drugs SET {', '.join(c + '=?' for c in v)} WHERE id=?",
@@ -815,14 +876,14 @@ def admin_drugs():
                                 (new_id, g.user["id"], g.user["branch_id"], db.now_s()))
                     audit("drug_create", f"#{new_id} " + "، ".join(f"{k}={x}" for k, x in v.items())
                           + (" (رغم وجود صنف بنفس الاسم والتركيز)" if dups else "") + _who())
-                flash("تم حفظ الصنف (رصيده صفر في كل الفروع حتى يُسجَّل وارد). "
-                      "أضف الباركود الدولي و/أو كود بي كونيكت بالأسفل.", "ok")
+                flash(_("تم حفظ الصنف (رصيده صفر في كل الفروع حتى يُسجَّل وارد). "
+                        "أضف الباركود الدولي و/أو كود بي كونيكت بالأسفل."), "ok")
                 return redirect(url_for("main.admin_drugs", edit=new_id) + "#barcodes")
-            flash("تم حفظ الصنف", "ok")
+            flash(_("تم حفظ الصنف"), "ok")
         except LedgerError as exc:
             flash(str(exc), "error")
         except sqlite3.IntegrityError:
-            flash("الكود مستخدم لصنف آخر", "error")
+            flash(_("الكود مستخدم لصنف آخر"), "error")
         return redirect(url_for("main.admin_drugs"))
     return _drugs_page(con)
 
@@ -842,11 +903,11 @@ def admin_barcode_add(drug_id):
         with db.immediate(con):
             code = barcodes.add_code(con, g.user, drug_id, kind, request.form.get("code", ""),
                                      branch_id=branch_id, audit_ip=client_ip(), note=_who())
-        flash(f"تمت إضافة {barcodes.KINDS[kind]}: {code}", "ok")
+        flash(_("تمت إضافة {kind}: {code}").format(kind=_(barcodes.KINDS[kind]), code=code), "ok")
     except LedgerError as exc:
         flash(str(exc), "error")
     except sqlite3.IntegrityError:
-        flash("الكود مسجل بالفعل لصنف آخر", "error")
+        flash(_("الكود مسجل بالفعل لصنف آخر"), "error")
     return redirect(url_for("main.admin_drugs", edit=drug_id) + "#barcodes")
 
 
@@ -860,7 +921,7 @@ def admin_barcode_delete(barcode_id):
     try:
         with db.immediate(con):
             row = barcodes.remove_code(con, g.user, barcode_id, client_ip(), note=_who())
-        flash(f"تم حذف الكود {row['code']}", "ok")
+        flash(_("تم حذف الكود {code}").format(code=row["code"]), "ok")
         return redirect(url_for("main.admin_drugs", edit=row["drug_id"]) + "#barcodes")
     except LedgerError as exc:
         flash(str(exc), "error")
@@ -881,8 +942,8 @@ def admin_drug_import():
     f = request.files.get("file")
     try:
         if not f or not f.filename.lower().endswith(".xlsx"):
-            raise LedgerError("اختر ملف .xlsx")
-        flash("تم الاستيراد: " + exports.import_drugs(get_db(), g.user, f.read()), "ok")
+            raise LedgerError(_("اختر ملف .xlsx"))
+        flash(_("تم الاستيراد: {summary}").format(summary=exports.import_drugs(get_db(), g.user, f.read())), "ok")
     except LedgerError as exc:
         flash(str(exc), "error")
     return redirect(url_for("main.admin_drugs"))
@@ -898,11 +959,11 @@ def admin_users():
         bid = int(fm.get("branch_id") or 0) or None
         try:
             if role not in ("seller", "pharmacist", "admin"):
-                raise LedgerError("اختر الدور")
+                raise LedgerError(_("اختر الدور"))
             if role != "admin" and not (bid and con.execute("SELECT 1 FROM branches WHERE id=?", (bid,)).fetchone()):
-                raise LedgerError("اختر الفرع")
+                raise LedgerError(_("اختر الفرع"))
             if not fm.get("full_name", "").strip():
-                raise LedgerError("الاسم مطلوب")
+                raise LedgerError(_("الاسم مطلوب"))
             if fm.get("id"):
                 uid = int(fm["id"])
                 active = 1 if fm.get("active") else 0
@@ -916,14 +977,14 @@ def admin_users():
                 audit("user_update", f"#{uid} دور={role} فرع={bid} نشط={active}")
             else:
                 if len(fm.get("password", "")) < 6 or not fm.get("username", "").strip():
-                    raise LedgerError("اسم المستخدم مطلوب وكلمة المرور 6 أحرف على الأقل")
+                    raise LedgerError(_("اسم المستخدم مطلوب وكلمة المرور 6 أحرف على الأقل"))
                 try:
                     new_uid = create_user(con, fm["username"], fm["full_name"], fm["password"], role, bid)
                 except Exception:
-                    raise LedgerError("اسم المستخدم موجود بالفعل") from None
+                    raise LedgerError(_("اسم المستخدم موجود بالفعل")) from None
                 _set_cash_void(con, new_uid, role != "admin" and bool(fm.get("perm_cash_void")))
                 audit("user_create", f"{fm['username']} دور={role} فرع={bid}")
-            flash("تم الحفظ", "ok")
+            flash(_("تم الحفظ"), "ok")
         except LedgerError as exc:
             flash(str(exc), "error")
         return redirect(url_for("main.admin_users"))
@@ -938,10 +999,10 @@ def admin_users():
 def _check_can_stop(con, u):
     """Refuse to stop (or demote) yourself or the last active admin."""
     if u["id"] == g.user["id"]:
-        raise LedgerError("لا يمكنك إيقاف حسابك أو تغيير دورك")
+        raise LedgerError(_("لا يمكنك إيقاف حسابك أو تغيير دورك"))
     if u["role"] == "admin" and u["active"] and con.execute(
             "SELECT COUNT(*) FROM users WHERE role='admin' AND active=1").fetchone()[0] <= 1:
-        raise LedgerError("لا يمكن إيقاف آخر مدير نشط")
+        raise LedgerError(_("لا يمكن إيقاف آخر مدير نشط"))
 
 
 @bp.route("/admin/users/<int:uid>/active", methods=["POST"])
@@ -956,7 +1017,7 @@ def admin_user_active(uid):
                 _check_can_stop(con, u)
             con.execute("UPDATE users SET active=? WHERE id=?", (new, uid))
             audit("user_stop" if not new else "user_start", u["username"])
-        flash(f"تم {'إيقاف' if not new else 'تشغيل'} حساب {u['username']}", "ok")
+        flash((_("تم إيقاف حساب {user}") if not new else _("تم تشغيل حساب {user}")).format(user=u["username"]), "ok")
     except LedgerError as exc:
         flash(str(exc), "error")
     return redirect(url_for("main.admin_users"))
@@ -970,7 +1031,7 @@ def admin_user_unlock(uid):
     # Every failure row recorded with this username, which also removes its share of the per-IP count.
     n = con.execute("DELETE FROM login_failures WHERE username=? COLLATE NOCASE", (u["username"],)).rowcount
     audit("user_unlock", f"{u['username']} ({n} محاولة)")
-    flash(f"تم فك الحظر عن {u['username']}", "ok")
+    flash(_("تم فك الحظر عن {user}").format(user=u["username"]), "ok")
     return redirect(url_for("main.admin_users"))
 
 
@@ -979,14 +1040,14 @@ def admin_user_unlock(uid):
 def admin_user_password(uid):
     pw = request.form.get("password", "")
     if len(pw) < 6:
-        flash("كلمة المرور 6 أحرف على الأقل", "error")
+        flash(_("كلمة المرور 6 أحرف على الأقل"), "error")
     else:
         con = get_db()
         u = con.execute("SELECT username FROM users WHERE id=?", (uid,)).fetchone() or abort(404)
         con.execute("UPDATE users SET password_hash=? WHERE id=?", (generate_password_hash(pw), uid))
         con.execute("DELETE FROM login_failures WHERE username=?", (u["username"],))
         audit("password_reset", u["username"])
-        flash(f"تم تغيير كلمة مرور {u['username']}", "ok")
+        flash(_("تم تغيير كلمة مرور {user}").format(user=u["username"]), "ok")
         if uid == g.user["id"]:
             session["pwv"] = con.execute("SELECT password_hash FROM users WHERE id=?", (uid,)).fetchone()[0][-16:]
     return redirect(url_for("main.admin_users"))
@@ -1010,10 +1071,11 @@ def admin_suppliers():
                     abort(403)  # (de)activating: admin only; without the field the state is kept
         try:
             if not name:
-                raise LedgerError("اسم المورد مطلوب")
+                raise LedgerError(_("اسم المورد مطلوب"))
             dup = _supplier_dup(con, name, old["id"] if old else None)
             if dup:
-                raise LedgerError(f"يوجد مورد بنفس الاسم: «{dup['name']}»" + ("" if dup["active"] else " (موقوف)"))
+                raise LedgerError((_("يوجد مورد بنفس الاسم: «{name}»") if dup["active"] else
+                                   _("يوجد مورد بنفس الاسم: «{name}» (موقوف)")).format(name=dup["name"]))
             try:
                 if old:
                     active = (1 if fm.get("active") else 0) if _is_admin() else old["active"]
@@ -1024,8 +1086,8 @@ def admin_suppliers():
                     con.execute("INSERT INTO suppliers(name, phone, notes) VALUES(?,?,?)", (name, phone, notes))
                     audit("supplier_create", name + _who())
             except sqlite3.IntegrityError:
-                raise LedgerError("يوجد مورد بنفس الاسم") from None
-            flash("تم حفظ المورد", "ok")
+                raise LedgerError(_("يوجد مورد بنفس الاسم")) from None
+            flash(_("تم حفظ المورد"), "ok")
         except LedgerError as exc:
             flash(str(exc), "error")
         return redirect(url_for("main.admin_suppliers"))
@@ -1043,7 +1105,7 @@ def admin_branches():
         name = request.form.get("name", "").strip()
         try:
             if not name:
-                raise LedgerError("اسم الفرع مطلوب")
+                raise LedgerError(_("اسم الفرع مطلوب"))
             if request.form.get("id"):
                 con.execute("UPDATE branches SET name=?, active=? WHERE id=?",
                             (name, 1 if request.form.get("active") else 0, int(request.form["id"])))
@@ -1051,11 +1113,11 @@ def admin_branches():
             else:
                 con.execute("INSERT INTO branches(name) VALUES(?)", (name,))
                 audit("branch_create", name)
-            flash("تم الحفظ", "ok")
+            flash(_("تم الحفظ"), "ok")
         except LedgerError as exc:
             flash(str(exc), "error")
         except Exception:
-            flash("اسم الفرع مستخدم", "error")
+            flash(_("اسم الفرع مستخدم"), "error")
         return redirect(url_for("main.admin_branches"))
     return admin_page("branches")
 
@@ -1075,14 +1137,14 @@ def admin_settings():
                     "late_window_hours": str(ledger.parse_qty(fm.get("late_window_hours"), True)),
                     "rx_max_age_days": str(ledger.parse_qty(fm.get("rx_max_age_days") or "0", True)),
                     "hosting_reminder_enabled": "1" if fm.get("hosting_reminder_enabled") else "0",
-                    "hosting_expiry_date": ledger.parse_date(fm.get("hosting_expiry_date"), "تاريخ الانتهاء") or "",
+                    "hosting_expiry_date": ledger.parse_date(fm.get("hosting_expiry_date"), N_("تاريخ الانتهاء")) or "",
                     "hosting_reminder_days": str(ledger.parse_qty(fm.get("hosting_reminder_days") or "7", True)),
                     "cash_tolerance": cash.egp(cash.parse_money(fm.get("cash_tolerance") or "0",
-                                                                "هامش التطابق بالجنيه"))}
+                                                                N_("هامش التطابق بالجنيه")))}
             for k, v in vals.items():
                 db.set_setting(con, k, v)
             audit("settings", "، ".join(f"{k}={v}" for k, v in vals.items()))
-            flash("تم حفظ الإعدادات", "ok")
+            flash(_("تم حفظ الإعدادات"), "ok")
         except LedgerError as exc:
             flash(str(exc), "error")
         return redirect(url_for("main.admin_settings"))
@@ -1108,7 +1170,7 @@ def admin_backup():
                           LEFT JOIN rx_image_status s ON s.movement_id=m.id
                           WHERE m.rx_image IS NOT NULL AND s.deleted_at IS NULL""").fetchone()
     autos = sorted(os.listdir(cfg["BACKUP_DIR"]))[::-1] if os.path.isdir(cfg["BACKUP_DIR"]) else []
-    return admin_page("backup", uploads=storage.dir_size(cfg["UPLOAD_DIR"]), used=used,
+    return admin_page("backup", confirm_word=CONFIRM_DELETE, uploads=storage.dir_size(cfg["UPLOAD_DIR"]), used=used,
                       quota=storage.QUOTA_BYTES, pct=round(100 * used / storage.QUOTA_BYTES, 1),
                       dbsize=os.path.getsize(cfg["DATABASE"]), imgs=imgs, autos=autos,
                       last=db.get_setting(con, "last_backup_download"))
@@ -1153,7 +1215,7 @@ def admin_backup_images():
 @login_required(*ADMIN)
 def admin_images_archive():
     con = get_db()
-    f = lambda k: ledger.parse_date(request.form.get(k), "التاريخ")
+    f = lambda k: ledger.parse_date(request.form.get(k), N_("التاريخ"))
     try:
         with db.immediate(con):
             data, n = storage.archive_zip(con, g.user, current_app.config["UPLOAD_DIR"], f("from"), f("to"))
@@ -1164,19 +1226,23 @@ def admin_images_archive():
                      download_name=f"rx-images-{f('from') or 'all'}-{f('to') or db.now().date().isoformat()}.zip")
 
 
+CONFIRM_DELETE = "حذف"  # the word typed to confirm deleting images (the same in both UI languages)
+
+
 @bp.route("/admin/images/delete", methods=["POST"])
 @login_required(*ADMIN)
 def admin_images_delete():
     con = get_db()
     try:
-        before = ledger.parse_date(request.form.get("before"), "التاريخ")
+        before = ledger.parse_date(request.form.get("before"), N_("التاريخ"))
         if not before:
-            raise LedgerError("اختر التاريخ")
-        if request.form.get("confirm", "").strip() != "حذف":
-            raise LedgerError("للتأكيد اكتب كلمة: حذف")
+            raise LedgerError(_("اختر التاريخ"))
+        if request.form.get("confirm", "").strip() != CONFIRM_DELETE:
+            raise LedgerError(_("للتأكيد اكتب كلمة: {word}").format(word=CONFIRM_DELETE))
         with db.immediate(con):
             n, skipped = storage.delete_archived_before(con, g.user, current_app.config["UPLOAD_DIR"], before)
-        flash(f"تم حذف {n} صورة مؤرشفة" + (f"، وتم تخطي {skipped} صورة لم تُؤرشف بعد" if skipped else ""), "ok")
+        flash((_("تم حذف {n} صورة مؤرشفة، وتم تخطي {skipped} صورة لم تُؤرشف بعد") if skipped else
+               _("تم حذف {n} صورة مؤرشفة")).format(n=n, skipped=skipped), "ok")
     except LedgerError as exc:
         flash(str(exc), "error")
     return redirect(url_for("main.admin_backup"))
